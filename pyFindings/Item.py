@@ -1724,7 +1724,9 @@ class Rollout(EstimatedItem):
 			lines = ["| Repository | State | Branch | Pull request | Pipelines |", "|---|---|---|---|---|"]
 			for prefix, target in targets.items():
 				pipelines = ", ".join(f"{pipeline.Result}: {pipeline.Url}" for pipeline in target.Pipelines)
-				lines.append(f"| {prefix} | {target.State} | {target.Branch or ''} | {target.PullRequest or ''} | {pipelines} |")
+				branch =      "" if target.Branch is None else target.Branch
+				pullRequest = "" if target.PullRequest is None else target.PullRequest
+				lines.append(f"| {prefix} | {target.State} | {branch} | {pullRequest} | {pipelines} |")
 			parts.append("\n".join(lines))
 		if (references := self._MarkdownReferences()) is not None:
 			parts.append(references)

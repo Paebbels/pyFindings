@@ -319,7 +319,8 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param args: Parsed arguments.
 		:returns:    The workspace.
 		"""
-		directory = getattr(args, "dir", None) or getattr(args, "global_dir", None)
+		if (directory := getattr(args, "dir", None)) is None:
+			directory = getattr(args, "global_dir", None)
 
 		return Workspace(Workspace.FindDataDirectory(None if directory is None else Path(directory)))
 
@@ -331,7 +332,10 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param args: Parsed arguments.
 		:returns:    Name or prefix, or ``None`` for the default.
 		"""
-		return getattr(args, "repo", None) or getattr(args, "global_repo", None)
+		if (repository := getattr(args, "repo", None)) is None:
+			repository = getattr(args, "global_repo", None)
+
+		return repository
 
 	@staticmethod
 	def _Text(args: Namespace, name: str) -> Nullable[str]:
@@ -890,14 +894,14 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 				assert isinstance(item, Question)
 				if item.Status is not QuestionStatus.Open:
 					continue
-				elif cutoff is not None and (item.LastAskedAt or "") >= cutoff:
+				elif cutoff is not None and item.LastAskedAt is not None and item.LastAskedAt >= cutoff:
 					continue
 				elif minimumPriority is not None and item.Priority.Rank < minimumPriority.Rank:
 					continue
 
 				questions.append(item)
 
-		questions.sort(key=lambda question: (-question.Priority.Rank, question.LastAskedAt or "", question.Id.SortKey))
+		questions.sort(key=lambda question: (-question.Priority.Rank, "" if question.LastAskedAt is None else question.LastAskedAt, question.Id.SortKey))
 		self._WriteItems(questions, outputFormat)
 
 	@CommandHandler("pipelines", help="List investigated CI runs of open findings and todos.")

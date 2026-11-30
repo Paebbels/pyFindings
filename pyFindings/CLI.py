@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -24,107 +29,159 @@
 # ==================================================================================================================== #
 #
 """
-The ``findings`` command line interface, built with :mod:`pyTooling.Attributes.ArgParse`.
+The ``findings`` command line interface, built with :mod:`pyTooling.Attributes.ArgParse` and
+:class:`~pyTooling.TerminalUI.TerminalApplication`.
+
+A command writes its **result** - an ID, a list of items, JSON - to *STDOUT* as it is, so it can be piped into
+another program such as ``jq``. Messages for a human go through the terminal application's ``Write***`` methods;
+errors and their notes go to *STDERR*.
+
+Exit codes: ``0`` success, ``1`` error, ``2`` usage error, ``255`` a check found problems (``validate``, ``doctor``).
 """
-from argparse  import ArgumentError, Namespace, RawDescriptionHelpFormatter
-from datetime  import datetime, timedelta, timezone
-from importlib import metadata
-from pathlib   import Path
-import sys
-from typing    import Any, Callable, Mapping, Sequence
+from argparse                                 import ArgumentError, Namespace, RawDescriptionHelpFormatter
+from datetime                                 import datetime, timedelta, timezone
+from importlib                                import import_module
+from json                                     import dumps as json_dumps
+from pathlib                                  import Path
+from sys                                      import argv as sys_argv, stdin
+from textwrap                                 import dedent
+from types                                    import ModuleType
+from typing                                   import Any, Callable, ClassVar, Iterable, NoReturn, \
+                                                     Optional as Nullable, Sequence
+
+from ruamel.yaml.comments                     import CommentedSeq
 
 from pyTooling.Attributes.ArgParse            import ArgParseHelperMixin, CommandHandler, DefaultHandler
 from pyTooling.Attributes.ArgParse.Argument   import StringArgument, StringListArgument
 from pyTooling.Attributes.ArgParse.Flag       import LongFlag
 from pyTooling.Attributes.ArgParse.ValuedFlag import LongValuedFlag
 from pyTooling.Common                         import getResourceFile
-from pyTooling.Decorators                     import export, readonly
+from pyTooling.Decorators                     import export
+from pyTooling.TerminalUI                     import Mode, TerminalApplication
+from pyTooling.Warning                        import WarningCollector
 
-from pyFindings            import FindingsError, Resources, __version__
-from pyFindings.ArgParse   import LongValuedFlagList
-from pyFindings.Formatting import ITEM_FORMATS, FormatItems, FormatPipelines, FormatRepositories, FormatStats
-from pyFindings.Model      import IsClosed, ItemId, Kind, PriorityRank, PRIORITIES, CheckChoice
-from pyFindings.Storage    import ToPlain
-from pyFindings.Database   import Archive, Database, RepositoryIndex
-from pyFindings.Workspace  import Workspace
+from pyFindings                               import FindingsException, InvalidValueError, ItemError, Resources
+from pyFindings.ArgParse                      import LongValuedFlagList
+from pyFindings.Database                      import Archive, Database, RepositoryIndex, YAMLFile
+from pyFindings.Formatting                    import OutputFormat, TextTable
+from pyFindings.Git                           import GitWorkingCopy
+from pyFindings.Item                          import Item, Question, WorkItem
+from pyFindings.Model                         import FindingStatus, ItemId, Kind, NextAction, PipelineResult, \
+                                                     Priority, QuestionStatus, Status, Timestamp, TodoStatus
+from pyFindings.Workspace                     import Workspace
 
-Handler =   Callable[..., Any]            #: A command handler method.
-Decorator = Callable[[Handler], Handler]  #: A decorator of command handler methods.
 
+__all__ = ["Handler", "Decorator"]
 
-_EPILOG = """\
-IDs: VM23 is a finding or todo of the repository with prefix VM (one shared counter), VM-Q15 a question.
-Commands with an ID find the database from its prefix. Other commands use --repo=NAME|PREFIX, $FINDINGS_REPO,
-or the git working copy around the current directory.
-Data directory: --dir, $FINDINGS_DIR, or the nearest .findings folder in the current directory or its parents.
-Markdown text: --description-file=- (also --answer-file, --reason-file, --comment-file) reads stdin.
-'findings help COMMAND' shows a command's options.
-"""
+Handler = Callable[..., Any]
+"""A command handler method."""
+
+Decorator = Callable[[Handler], Handler]
+"""A decorator of command handler methods."""
+
+_EPILOG = dedent("""\
+	IDs: VM23 is a finding or todo of the repository with prefix VM (one shared counter), VM-Q15 a question.
+	Commands with an ID find the database from its prefix. Other commands use --repo=NAME|PREFIX, $FINDINGS_REPO,
+	or the git working copy around the current directory.
+	Data directory: --dir, $FINDINGS_DIR, or the nearest .findings folder in the current directory or its parents.
+	Markdown text: --description-file=- (also --answer-file, --reason-file, --comment-file) reads stdin.
+	'findings help COMMAND' shows a command's options.
+	""")
+"""Text below the program's help page."""
 
 
 # --- reusable option groups ------------------------------------------------------------------------------------------
 # Each helper creates new attribute instances, so every handler method gets its own.
 
-def _Compose(*decorators: Decorator) -> Decorator:
+@export
+def ComposeDecorators(*decorators: Decorator) -> Decorator:
 	"""
 	Combine several decorators into one.
 
 	:param decorators: The decorators, outermost first.
-	:returns:          A decorator applying all of them.
+	:returns:          Decorator function that applies all of them.
 	"""
 	def decorate(func: Handler) -> Handler:
+		"""
+		Decorator function, which applies the decorators, innermost first.
+
+		:param func: The handler method.
+		:returns:    The decorated handler method.
+		"""
 		for decorator in reversed(decorators):
 			func = decorator(func)
+
 		return func
+
 	return decorate
 
 
+@export
 def DirOption(func: Handler) -> Handler:
-	"""Add ``--dir``: the data directory."""
+	"""
+	Add ``--dir``: the data directory.
+
+	:param func: The handler method.
+	:returns:    The decorated handler method.
+	"""
 	return LongValuedFlag("--dir", dest="dir", metaName="DIR", optional=True, help="Data directory (default: $FINDINGS_DIR or the nearest .findings folder).")(func)
 
 
+@export
 def RepoOptions(func: Handler) -> Handler:
-	"""Add ``--repo`` and ``--dir``."""
-	return _Compose(
+	"""
+	Add ``--repo`` and ``--dir``.
+
+	:param func: The handler method.
+	:returns:    The decorated handler method.
+	"""
+	return ComposeDecorators(
 		LongValuedFlag("--repo", dest="repo", metaName="NAME|PREFIX", optional=True, help="Repository (default: $FINDINGS_REPO or the git working copy around the current directory)."),
 		DirOption,
 	)(func)
 
 
+@export
 def TextOptions(name: str, help: str) -> Decorator:
 	"""
 	Create a decorator adding ``--<name>=TEXT`` and ``--<name>-file=FILE``.
 
 	:param name: Option name, e.g. ``description``.
 	:param help: What the text is.
-	:returns:    The decorator.
+	:returns:    Decorator function adding both options.
 	"""
 	dest = name.replace("-", "_")
-	return _Compose(
+
+	return ComposeDecorators(
 		LongValuedFlag(f"--{name}", dest=dest, metaName="MARKDOWN", optional=True, help=f"{help} (Markdown)."),
 		LongValuedFlag(f"--{name}-file", dest=f"{dest}_file", metaName="FILE", optional=True, help=f"Read the {name} from a file; '-' reads stdin."),
 	)
 
 
-def FormatOption(choices: tuple[str, ...], default: str) -> Decorator:
+@export
+def FormatOption(formats: Sequence[OutputFormat]) -> Decorator:
 	"""
 	Create a decorator adding ``--format``.
 
-	:param choices: The formats.
-	:param default: The default format.
-	:returns:       The decorator.
+	:param formats: The formats the command offers; the first is the default.
+	:returns:       Decorator function adding the option.
 	"""
-	return LongValuedFlag("--format", dest="format", metaName="|".join(choices), optional=True, help=f"Output format (default: {default}).")
+	return LongValuedFlag("--format", dest="format", metaName="|".join(formats), optional=True, help=f"Output format (default: {formats[0]}).")
 
 
+@export
 def ItemOptions(func: Handler) -> Handler:
-	"""Add the options of the ``add-*`` commands."""
-	return _Compose(
+	"""
+	Add the options of the ``add-*`` commands.
+
+	:param func: The handler method.
+	:returns:    The decorated handler method.
+	"""
+	return ComposeDecorators(
 		RepoOptions,
 		LongValuedFlag("--title", dest="title", metaName="TEXT", help="One-line title."),
 		TextOptions("description", "Description"),
-		LongValuedFlag("--priority", dest="priority", metaName="|".join(PRIORITIES), optional=True, help="Priority (default: medium)."),
+		LongValuedFlag("--priority", dest="priority", metaName="|".join(Priority), optional=True, help="Priority (default: medium)."),
 		LongValuedFlag("--status", dest="status", metaName="STATUS", optional=True, help="Initial status (default: open)."),
 		LongValuedFlagList("--label", dest="labels", metaName="LABEL", help="Label; repeat for more."),
 		LongValuedFlagList("--location", dest="locations", metaName="PATH[:LINE]", help="Code location; repeat for more."),
@@ -135,9 +192,15 @@ def ItemOptions(func: Handler) -> Handler:
 	)(func)
 
 
+@export
 def ListOptions(func: Handler) -> Handler:
-	"""Add the filters of the ``list*`` commands."""
-	return _Compose(
+	"""
+	Add the filters of the ``list*`` commands.
+
+	:param func: The handler method.
+	:returns:    The decorated handler method.
+	"""
+	return ComposeDecorators(
 		RepoOptions,
 		LongFlag("--all-repos", dest="all_repos", help="All registered repositories."),
 		LongFlag("--all", dest="all", help="Include closed items."),
@@ -150,72 +213,84 @@ def ListOptions(func: Handler) -> Handler:
 		LongValuedFlagList("--pipeline-result", dest="pipeline_results", metaName="RESULT", help="Only items with a pipeline of this result."),
 		LongValuedFlagList("--pipeline-action", dest="pipeline_actions", metaName="ACTION", help="Only items with a pipeline of this next action."),
 		LongValuedFlag("--sort", dest="sort", metaName="priority|id|updated", optional=True, help="Sort order (default: priority)."),
-		FormatOption(ITEM_FORMATS, "table"),
+		FormatOption(tuple(OutputFormat)),
 	)(func)
 
 
+@export
 def PipelineOptions(func: Handler) -> Handler:
-	"""Add the options of ``add-pipeline`` and ``update-pipeline``."""
-	return _Compose(
+	"""
+	Add the options of ``add-pipeline`` and ``update-pipeline``.
+
+	:param func: The handler method.
+	:returns:    The decorated handler method.
+	"""
+	return ComposeDecorators(
 		DirOption,
 		StringArgument("id", "ID", help="The finding or todo."),
 		LongValuedFlag("--url", dest="url", metaName="URL", help="URL of the run or job; identifies the entry."),
-		LongValuedFlag("--result", dest="result", metaName="RESULT", optional=True, help="pending, running, success, failure, cancelled, skipped or timed-out."),
-		LongValuedFlag("--next-action", dest="next_action", metaName="ACTION", optional=True, help="retry, fix, wait-for-release or none."),
+		LongValuedFlag("--result", dest="result", metaName="RESULT", optional=True, help=f"{', '.join(PipelineResult)}."),
+		LongValuedFlag("--next-action", dest="next_action", metaName="ACTION", optional=True, help=f"{', '.join(NextAction)}."),
 		TextOptions("comment", "What was found"),
 	)(func)
 
 
 @export
-class Application(ArgParseHelperMixin):
+class Application(TerminalApplication, ArgParseHelperMixin):
 	"""
 	The ``findings`` program: one handler method per command.
 
-	Writing commands hold the data directory's lock, change the files in memory and commit them; a commit validates
-	every changed file first and writes nothing if one would be invalid.
+	A writing command runs its change through :meth:`~pyFindings.Workspace.Workspace.Change`: under the data
+	directory's lock, validated before anything is written.
 	"""
-	_exitCode: int  #: Exit code of the last command.
+
+	HEADLINE:      ClassVar[str] =        "pyFindings - findings, todos and questions of AI agents"  #: Headline of the help and version pages.
+	DUNDER_MODULE: ClassVar[ModuleType] = import_module("pyFindings")                                #: Package with the dunder variables, read by :meth:`_PrintVersion`.
 
 	def __init__(self) -> None:
-		"""Initializes the program and its argument parser."""
-		super().__init__(
+		"""
+		Initializes the program and its argument parser.
+		"""
+		super().__init__(Mode.TextToStdOut_ErrorsToStdErr)
+
+		# WORKAROUND: TerminalApplication writes ANSI color codes into pipes and files, too (issue draft "TerminalUI:
+		# no colors when the output isn't a terminal"). Agents read the output as text, so colors stay off there.
+		if not (self._stdout.isatty() and self._stderr.isatty()):
+			Application.FOREGROUND = {color: "" for color in TerminalApplication.FOREGROUND}
+
+		ArgParseHelperMixin.__init__(
+			self,
 			prog="findings",
 			description="Per-repository database of findings, todos and questions.",
 			epilog=_EPILOG,
 			formatter_class=RawDescriptionHelpFormatter,
+			add_help=False,
 		)
-		self._exitCode = 0
 
-	@readonly
-	def ExitCode(self) -> int:
+	def Run(self, enableAutoComplete: bool = True) -> None:
 		"""
-		Read-only property to access the exit code of the last command.
+		Parse the command line arguments and call the handler method the command selects.
 
-		:returns: 0 for success, 1 for failed checks.
-		"""
-		return self._exitCode
+		Unlike :meth:`ArgParseHelperMixin.Run <pyTooling.Attributes.ArgParse.ArgParseHelperMixin.Run>`, an unknown
+		argument is a usage error instead of being ignored (see the issue draft "Attributes.ArgParse: Run ignores unknown
+		arguments").
 
-	def Main(self, argv: list[str] | None = None) -> int:
+		:param enableAutoComplete: Optional, if ``True``, register the parser with ``argcomplete``, if installed.
 		"""
-		Parse the arguments and run the command.
+		if enableAutoComplete:
+			self._EnabledAutoComplete()
 
-		:param argv: Optional, the arguments. Default: ``sys.argv[1:]``.
-		:returns:    Exit code: 0 success, 1 error or failed check, 2 usage error.
-		"""
-		try:
-			args = self.MainParser.parse_args(argv)
-			self._RouteToHandler(args)
-		except FindingsError as ex:
-			print(f"findings: error: {ex}", file=sys.stderr)
-			for note in getattr(ex, "__notes__", ()):
-				print(f"  {note}", file=sys.stderr)
-			return 1
-		except ArgumentError as ex:
-			print(f"findings: error: {ex}", file=sys.stderr)
-			return 2
-		return self._exitCode
+		self._RouteToHandler(self.MainParser.parse_args())
 
 	# --- helpers -------------------------------------------------------------------------------------------------------
+
+	def WriteResult(self, text: str) -> None:
+		"""
+		Write a command's result to *STDOUT* as it is: no color, no prefix, so other programs can read it.
+
+		:param text: The result.
+		"""
+		self.WriteLineToStdOut(text)
 
 	@staticmethod
 	def _Workspace(args: Namespace) -> Workspace:
@@ -226,10 +301,11 @@ class Application(ArgParseHelperMixin):
 		:returns:    The workspace.
 		"""
 		directory = getattr(args, "dir", None) or getattr(args, "global_dir", None)
-		return Workspace(Workspace.FindDataDirectory(directory))
+
+		return Workspace(Workspace.FindDataDirectory(None if directory is None else Path(directory)))
 
 	@staticmethod
-	def _Repository(args: Namespace) -> str | None:
+	def _Repository(args: Namespace) -> Nullable[str]:
 		"""
 		Return the repository selected by the arguments.
 
@@ -239,7 +315,7 @@ class Application(ArgParseHelperMixin):
 		return getattr(args, "repo", None) or getattr(args, "global_repo", None)
 
 	@staticmethod
-	def _Text(args: Namespace, name: str) -> str | None:
+	def _Text(args: Namespace, name: str) -> Nullable[str]:
 		"""
 		Read a text option: ``--<name>=TEXT`` or ``--<name>-file=FILE`` (``-`` reads stdin).
 
@@ -248,23 +324,31 @@ class Application(ArgParseHelperMixin):
 		:returns:    The text, or ``None`` if neither option is given.
 		"""
 		dest = name.replace("-", "_")
-		if (file := getattr(args, f"{dest}_file", None)) is not None:
-			return sys.stdin.read() if file == "-" else Path(file).read_text(encoding="utf-8")
-		return getattr(args, dest, None)
+		if (file := getattr(args, f"{dest}_file", None)) is None:
+			return getattr(args, dest, None)
+		elif file == "-":
+			return stdin.read()
+
+		return Path(file).read_text(encoding="utf-8")
 
 	@staticmethod
-	def _Write(workspace: Workspace, action: Callable[[], Any]) -> Any:
+	def _Format(args: Namespace, formats: Sequence[OutputFormat]) -> OutputFormat:
 		"""
-		Run a change under the lock and commit it.
+		Return the output format selected with ``--format``.
 
-		:param workspace: The workspace.
-		:param action:    The change.
-		:returns:         The action's result.
+		:param args:               Parsed arguments.
+		:param formats:            The formats the command offers; the first is the default.
+		:returns:                  The format.
+		:raises InvalidValueError: If the command doesn't offer the format.
 		"""
-		with workspace.Lock():
-			result = action()
-			workspace.Commit()
-		return result
+		if args.format is None:
+			return formats[0]
+		elif (outputFormat := OutputFormat.Parse(args.format)) is None or outputFormat not in formats:
+			ex = InvalidValueError(f"Format '{args.format}' isn't offered by this command.")
+			ex.add_note(f"Allowed values: {', '.join(formats)}.")
+			raise ex
+
+		return outputFormat
 
 	@staticmethod
 	def _Selected(workspace: Workspace, args: Namespace) -> list[Database]:
@@ -277,61 +361,132 @@ class Application(ArgParseHelperMixin):
 		"""
 		if getattr(args, "all_repos", False):
 			return workspace.AllDatabases()
+
 		return [workspace.ResolveRepository(Application._Repository(args))]
 
-	# --- default and help ------------------------------------------------------------------------------------------------
+	@staticmethod
+	def _Status(kind: Kind, value: Nullable[str]) -> Nullable[Status]:
+		"""
+		Convert a status given on the command line.
+
+		:param kind:  The kind of the item.
+		:param value: The status, or ``None``.
+		:returns:     The status of the kind's enumeration, or ``None``.
+		"""
+		return None if value is None else kind.StatusType.Parse(value)
+
+	@staticmethod
+	def _Priority(value: Nullable[str]) -> Nullable[Priority]:
+		"""
+		Convert a priority given on the command line.
+
+		Unlike :meth:`Priority.Parse <pyFindings.Model.Vocabulary.Parse>`, a missing value stays ``None`` - it means
+		*unchanged* or *no filter*, not the default priority.
+
+		:param value: The priority, or ``None``.
+		:returns:     The priority, or ``None``.
+		"""
+		return None if value is None else Priority.Parse(value)
+
+	def _WriteItems(self, items: Sequence[Item], outputFormat: OutputFormat) -> None:
+		"""
+		Write a list of items in an output format.
+
+		:param items:        The items.
+		:param outputFormat: The format.
+		"""
+		if outputFormat is OutputFormat.Table:
+			table = TextTable("ID", "PRIORITY", "STATUS", "TITLE")
+			for item in items:
+				labels = f"  [{', '.join(item.Labels)}]" if item.Labels else ""
+				table.AddRow(str(item.Id), str(item.Priority), str(item.Status), item.Title + labels)
+			self.WriteResult(str(table) if len(table) > 0 else "(no items)")
+		elif outputFormat is OutputFormat.Ids:
+			self.WriteResult("\n".join(str(item.Id) for item in items))
+		elif outputFormat is OutputFormat.JSON:
+			self.WriteResult(json_dumps([item.ToDict() for item in items], indent=2, ensure_ascii=False))
+		elif outputFormat is OutputFormat.YAML:
+			sequence = CommentedSeq(item.YAMLNode for item in items)
+			sequence.fa.set_block_style()
+			self.WriteResult(YAMLFile.Dump(sequence).rstrip("\n") if items else "[]")
+		else:
+			self.WriteResult("\n\n".join(item.ToMarkdown() for item in items))
+
+	# --- default, help and version -------------------------------------------------------------------------------------
 
 	@DefaultHandler()
 	@LongValuedFlag("--repo", dest="global_repo", metaName="NAME|PREFIX", optional=True, help="Repository for commands without an ID.")
 	@LongValuedFlag("--dir", dest="global_dir", metaName="DIR", optional=True, help="Data directory.")
 	@LongFlag("--version", dest="version", help="Print the version.")
+	@LongFlag("--verbose", dest="verbose", help="Print what is written.")
+	@LongFlag("--debug", dest="debug", help="Print debug messages.")
+	@LongFlag("--quiet", dest="quiet", help="Print only errors and results.")
 	def HandleDefault(self, args: Namespace) -> None:
-		"""Print the version, or the help page when no command is given."""
+		"""
+		Handle program calls without a command: print the version, or the help page.
+
+		:param args: Parsed arguments.
+		"""
 		if args.version:
-			print(f"findings {__version__} (file format {Database.SCHEMA_VERSION_LATEST})")
+			self.HandleVersion(args)
 		else:
-			self.MainParser.print_help()
+			self._PrintHeadline()
+			self._PrintHelp()
 
 	@CommandHandler("help", help="Show the help page of the program or of a command.")
 	@StringArgument("command", "COMMAND", optional=True, help="A command.")
 	def HandleHelp(self, args: Namespace) -> None:
-		"""Print the help page of the program or of one command."""
-		if args.command is None:
-			self.MainParser.print_help()
-		elif (parser := self.SubParsers.get(args.command)) is not None:
-			parser.print_help()
-		else:
-			raise FindingsError(f"Unknown command '{args.command}'.")
+		"""
+		Handle program calls with command ``help``: print the program's or a command's help page.
 
-	@CommandHandler("doctor", help="Check Python, packages, data directory and schemas.")
+		:param args: Parsed arguments.
+		"""
+		if args.command is not None and args.command not in self.SubParsers:
+			ex = InvalidValueError(f"Command '{args.command}' is unknown.")
+			ex.add_note("See: findings help")
+			raise ex
+
+		self._PrintHelp(args.command)
+
+	@CommandHandler("version", help="Show the version, the data format and the project's URLs.")
+	def HandleVersion(self, args: Namespace) -> None:
+		"""
+		Handle program calls with command ``version``.
+
+		:param args: Parsed arguments.
+		"""
+		self._PrintHeadline()
+		self._PrintVersion()
+		self.WriteNormal(f"Data format:   v{Database.SCHEMA_VERSION_LATEST}")
+
+	@CommandHandler("doctor", help="Check the schemas and the data directory.")
 	@DirOption
 	def HandleDoctor(self, args: Namespace) -> None:
-		"""Check the environment and report each finding on one line."""
-		problems = 0
+		"""
+		Handle program calls with command ``doctor``: check the installation and the data directory.
 
-		def report(ok: bool, text: str) -> None:
-			nonlocal problems
-			problems += 0 if ok else 1
-			print(f"{'ok  ' if ok else 'FAIL'}  {text}")
+		Python and the packages need no check: without them, the program doesn't start.
 
-		version = sys.version_info
-		report(version >= (3, 15), f"Python {version.major}.{version.minor}.{version.micro} (needs 3.15 or newer)")
-		for package in ("pyTooling", "ruamel.yaml", "jsonschema"):
-			try:
-				report(True, f"{package} {metadata.version(package)}")
-			except metadata.PackageNotFoundError:
-				report(False, f"{package} is not installed")
+		:param args: Parsed arguments.
+		"""
 		for fileClass in (RepositoryIndex, Database, Archive):
 			for fileName in fileClass.SCHEMA_FILES.values():
-				path = getResourceFile(Resources, fileName)
-				report(path.is_file(), f"schema {path}")
+				if (path := getResourceFile(Resources, fileName)).is_file():
+					self.WriteNormal(f"ok:     schema {path}")
+				else:
+					self.WriteError(f"Schema '{path}' is missing.")
+
 		try:
 			workspace = self._Workspace(args)
-			report(True, f"data directory {workspace.Directory}")
-			report(not workspace.ValidateIndex(), f"{workspace.Index.Path.name}: {len(workspace.Index.Repositories)} repositories")
-		except FindingsError as ex:
-			report(False, str(ex))
-		self._exitCode = 1 if problems else 0
+		except FindingsException as ex:
+			self.WriteError(ex.Message)
+			for note in ex.Notes:
+				self.WriteErrorNote(note)
+		else:
+			self.WriteNormal(f"ok:     data directory {workspace.Directory}")
+			self._WriteValidation(workspace, [workspace.Index])
+
+		self.ExitOnPreviousErrors()
 
 	# --- setup -----------------------------------------------------------------------------------------------------------
 
@@ -341,65 +496,100 @@ class Application(ArgParseHelperMixin):
 	@LongValuedFlag("--path", dest="path", metaName="PATH", optional=True, help="Local git working copy (default: <data dir>/../<repo>, if it exists).")
 	@LongValuedFlag("--remote", dest="remote", metaName="URL", optional=True, help="Upstream URL (default: origin of the working copy).")
 	def HandleInit(self, args: Namespace) -> None:
-		"""Register a repository. Without ``--repo``, the git working copy around the current directory is used."""
-		from pyFindings.Workspace import FindGitWorkingCopy
+		"""
+		Handle program calls with command ``init``: register a repository.
 
+		Without ``--repo``, the git working copy around the current directory is registered.
+
+		:param args: Parsed arguments.
+		"""
 		workspace = self._Workspace(args)
 		name = self._Repository(args)
-		path = args.path
+		path = None if args.path is None else Path(args.path)
 		if name is None:
-			if (top := FindGitWorkingCopy(Path.cwd())) is None:
-				raise FindingsError("Not inside a git working copy - use --repo=NAME.")
-			name = top.name
-			path = path or str(top)
-		database = self._Write(workspace, lambda: workspace.Init(name, args.prefix, path, args.remote))
-		print(f"registered {database.Name} as {database.Prefix}: {database.Path}")
+			if (workingCopy := GitWorkingCopy.Find(Path.cwd())) is None:
+				ex = InvalidValueError("No repository given: not inside a git working copy.")
+				ex.add_note("Use --repo=NAME.")
+				raise ex
+
+			name = workingCopy.Name
+			if path is None:
+				path = workingCopy.Directory
+
+		database = workspace.Change(lambda: workspace.Init(name, args.prefix, path, args.remote))
+		self.WriteNormal(f"Registered {database.Name} as {database.Prefix}: {database.Path}")
 
 	@CommandHandler("repos", help="List the registered repositories.")
 	@DirOption
-	@FormatOption(("table", "json"), "table")
+	@FormatOption((OutputFormat.Table, OutputFormat.JSON))
 	def HandleRepos(self, args: Namespace) -> None:
-		"""Print the repository index."""
-		print(FormatRepositories(self._Workspace(args).Index.Repositories, args.format or "table"))
+		"""
+		Handle program calls with command ``repos``: list the repository index.
+
+		:param args: Parsed arguments.
+		"""
+		repositories = self._Workspace(args).Index.Repositories
+		if self._Format(args, (OutputFormat.Table, OutputFormat.JSON)) is OutputFormat.JSON:
+			self.WriteResult(json_dumps({prefix: repository.ToDict() for prefix, repository in repositories.items()}, indent=2, ensure_ascii=False))
+			return
+
+		table = TextTable("PREFIX", "REPOSITORY", "PATH")
+		for prefix, repository in sorted(repositories.items()):
+			table.AddRow(prefix, repository.Name, "" if repository.WorkingCopy is None else str(repository.WorkingCopy))
+		self.WriteResult(str(table) if len(table) > 0 else "(no repositories registered)")
 
 	@CommandHandler("path", help="Print the database file of a repository.")
 	@RepoOptions
 	def HandlePath(self, args: Namespace) -> None:
-		"""Print the path of the selected repository's database."""
-		print(self._Workspace(args).ResolveRepository(self._Repository(args)).Path)
+		"""
+		Handle program calls with command ``path``: print the selected repository's database file.
+
+		:param args: Parsed arguments.
+		"""
+		self.WriteResult(str(self._Workspace(args).ResolveRepository(self._Repository(args)).Path))
+
+	def _WriteValidation(self, workspace: Workspace, files: Iterable[YAMLFile]) -> None:
+		"""
+		Validate files and write one line per valid file and one error per problem.
+
+		:param workspace: The workspace.
+		:param files:     The files to validate.
+		"""
+		for file in files:
+			with WarningCollector() as problems:
+				workspace.Validate(file)
+
+			if len(problems) == 0:
+				self.WriteNormal(f"ok:     {file.Path}")
+			for problem in problems:
+				self.WriteError(str(problem))
+				for note in getattr(problem, "__notes__", ()):
+					self.WriteErrorNote(note)
 
 	@CommandHandler("validate", help="Check schemas and integrity.", aliases=["verify"])
 	@RepoOptions
 	@LongFlag("--all-repos", dest="all_repos", help="Check every registered repository.")
 	def HandleValidate(self, args: Namespace) -> None:
-		"""Validate the index and one or all databases and archives; exit code 1 if anything is invalid."""
+		"""
+		Handle program calls with command ``validate``: check the index and one or all databases and archives.
+
+		:param args: Parsed arguments.
+		"""
 		workspace = self._Workspace(args)
-		failed = False
-
-		def report(path: Path, messages: list[str]) -> None:
-			nonlocal failed
-			if messages:
-				failed = True
-				print(f"INVALID: {path}")
-				for message in messages:
-					print(f"  {message}")
-			else:
-				print(f"ok: {path}")
-
-		if workspace.Index.Path.exists():
-			report(workspace.Index.Path, workspace.ValidateIndex())
+		files: list[YAMLFile] = [workspace.Index] if workspace.Index.Path.exists() else []
 		for database in self._Selected(workspace, args):
-			report(database.Path, workspace.ValidateDatabase(database))
+			files.append(database)
 			if workspace.ArchivePath(database.Name).exists():
-				archive = workspace.GetArchive(database)
-				report(archive.Path, workspace.ValidateArchive(archive))
-		self._exitCode = 1 if failed else 0
+				files.append(workspace.GetArchive(database))
+
+		self._WriteValidation(workspace, files)
+		self.ExitOnPreviousErrors()
 
 	# --- create ----------------------------------------------------------------------------------------------------------
 
-	def _Add(self, args: Namespace, kind: Kind, proposals: Sequence[str] = ()) -> None:
+	def _Add(self, args: Namespace, kind: Kind, proposals: Nullable[Sequence[str]] = None) -> None:
 		"""
-		Create an item from the ``add-*`` options and print its ID.
+		Create an item from the ``add-*`` options and write its ID.
 
 		:param args:      Parsed arguments.
 		:param kind:      Kind of the new item.
@@ -407,162 +597,230 @@ class Application(ArgParseHelperMixin):
 		"""
 		workspace = self._Workspace(args)
 		description = self._Text(args, "description")
+		status = self._Status(kind, args.status)
+		priority = self._Priority(args.priority)
+		relatedIds = [ItemId.Parse(relatedId) for relatedId in args.related_ids or ()]
 
-		def add() -> str:
-			database = workspace.ResolveRepository(self._Repository(args))
-			return workspace.AddItem(
-				database, kind, args.title,
-				status=args.status or "open",
-				priority=args.priority or "medium",
-				labels=args.labels or [],
-				description=description,
-				locations=args.locations or [],
-				relatedIds=args.related_ids or [],
-				issues=args.issues or [],
-				pullRequests=args.pull_requests or [],
-				proposals=proposals,
-				author=args.by,
-			)
-
-		print(self._Write(workspace, add))
+		item = workspace.Change(lambda: workspace.AddItem(
+			workspace.ResolveRepository(self._Repository(args)), kind, args.title,
+			status=status,
+			priority=priority,
+			labels=args.labels,
+			description=description,
+			locations=args.locations,
+			relatedIds=relatedIds,
+			issues=args.issues,
+			pullRequests=args.pull_requests,
+			proposals=proposals,
+			author=args.by,
+		))
+		self.WriteResult(str(item.Id))
 
 	@CommandHandler("add-finding", help="Record a finding: a bug, risk or smell you observed.")
 	@ItemOptions
 	def HandleAddFinding(self, args: Namespace) -> None:
-		"""Create a finding."""
+		"""
+		Handle program calls with command ``add-finding``.
+
+		:param args: Parsed arguments.
+		"""
 		self._Add(args, Kind.Finding)
 
 	@CommandHandler("add-todo", help="Record a todo: work somebody committed to do.")
 	@ItemOptions
 	def HandleAddTodo(self, args: Namespace) -> None:
-		"""Create a todo."""
+		"""
+		Handle program calls with command ``add-todo``.
+
+		:param args: Parsed arguments.
+		"""
 		self._Add(args, Kind.Todo)
 
 	@CommandHandler("add-question", help="Record a question for a human.")
 	@ItemOptions
 	@LongValuedFlagList("--proposal", dest="proposals", metaName="TITLE", help="Proposal title (labels A, B, ...); repeat for more.")
 	def HandleAddQuestion(self, args: Namespace) -> None:
-		"""Create a question, optionally with proposals."""
-		self._Add(args, Kind.Question, args.proposals or [])
+		"""
+		Handle program calls with command ``add-question``, optionally with proposals.
+
+		:param args: Parsed arguments.
+		"""
+		self._Add(args, Kind.Question, args.proposals)
 
 	# --- read ------------------------------------------------------------------------------------------------------------
 
 	def _List(self, args: Namespace, kinds: tuple[Kind, ...]) -> None:
 		"""
-		Print the items matching the list filters.
+		Write the items matching the list filters.
 
 		:param args:  Parsed arguments.
 		:param kinds: The kinds to list.
 		"""
-		if args.min_priority is not None:
-			CheckChoice("priority", args.min_priority, PRIORITIES)
-		workspace = self._Workspace(args)
-		items = [item for database in self._Selected(workspace, args) for kind in kinds for _, item in database.Items((kind.Section,))]
+		knownStatuses = {str(status) for statusType in (FindingStatus, TodoStatus, QuestionStatus) for status in statusType}
+		for status in args.statuses or ():
+			if status not in knownStatuses:
+				ex = InvalidValueError(f"'{status}' is not a status.")
+				ex.add_note(f"Allowed values: {', '.join(sorted(knownStatuses))}.")
+				raise ex
 
-		def matches(item: Any) -> bool:
-			plain = ToPlain(item)
+		priorities = {Priority.Parse(priority) for priority in args.priorities or ()}
+		minimumPriority = self._Priority(args.min_priority)
+		pipelineResults = {PipelineResult.Parse(result) for result in args.pipeline_results or ()}
+		pipelineActions = {NextAction.Parse(action) for action in args.pipeline_actions or ()}
+		outputFormat = self._Format(args, tuple(OutputFormat))
+
+		def matches(item: Item) -> bool:
+			"""
+			Nested function checking an item against the filters.
+
+			:param item: The item.
+			:returns:    ``True``, if the item passes every filter.
+			"""
 			if args.statuses:
-				if plain["status"] not in args.statuses:
+				if str(item.Status) not in args.statuses:
 					return False
-			elif not args.all and IsClosed(plain):
+			elif not args.all and item.IsClosed:
 				return False
-			if args.priorities and plain["priority"] not in args.priorities:
+
+			if priorities and item.Priority not in priorities:
 				return False
-			if args.min_priority and PriorityRank(plain["priority"]) < PriorityRank(args.min_priority):
+			elif minimumPriority is not None and item.Priority.Rank < minimumPriority.Rank:
 				return False
-			if args.labels and not set(args.labels) <= set(plain.get("labels", [])):
+			elif args.labels and not set(args.labels) <= set(item.Labels):
 				return False
-			if args.created_by and plain.get("created-by") != args.created_by:
+			elif args.created_by and item.CreatedBy != args.created_by:
 				return False
-			if args.text:
-				texts = [plain["title"], plain.get("description"), plain.get("answer"), plain.get("recommendation")]
-				texts += [text for proposal in plain.get("proposals", {}).values() for text in (proposal["title"], proposal.get("description"))]
-				if args.text.lower() not in "\n".join(text for text in texts if text).lower():
-					return False
-			pipelines = plain.get("pipelines", [])
-			if args.pipeline_results and not any(pipeline["result"] in args.pipeline_results for pipeline in pipelines):
+			elif args.text and args.text.lower() not in "\n".join(item.SearchTexts()).lower():
 				return False
-			if args.pipeline_actions and not any(pipeline.get("next-action") in args.pipeline_actions for pipeline in pipelines):
+
+			pipelines = item.Pipelines if isinstance(item, WorkItem) else []
+			if pipelineResults and not any(pipeline.Result in pipelineResults for pipeline in pipelines):
 				return False
+			elif pipelineActions and not any(pipeline.NextAction in pipelineActions for pipeline in pipelines):
+				return False
+
 			return True
 
-		items = [item for item in items if matches(item)]
-		sort = args.sort or "priority"
+		workspace = self._Workspace(args)
+		items = [item for database in self._Selected(workspace, args) for item in database.Items(kinds) if matches(item)]
+
+		sort = "priority" if args.sort is None else args.sort
 		if sort == "id":
-			items.sort(key=lambda item: ItemId.Parse(item["id"]).SortKey)
+			items.sort(key=lambda item: item.Id.SortKey)
 		elif sort == "updated":
-			items.sort(key=lambda item: str(item["last-updated-at"]), reverse=True)
+			items.sort(key=lambda item: item.LastUpdatedAt, reverse=True)
 		elif sort == "priority":
-			items.sort(key=lambda item: (-PriorityRank(item["priority"]), ItemId.Parse(item["id"]).SortKey))
+			items.sort(key=lambda item: (-item.Priority.Rank, item.Id.SortKey))
 		else:
-			raise FindingsError(f"Unknown sort order '{sort}' - use priority, id or updated.")
-		print(FormatItems(items, args.format or "table"))
+			ex = InvalidValueError(f"'{sort}' is not a sort order.")
+			ex.add_note("Allowed values: priority, id, updated.")
+			raise ex
+
+		self._WriteItems(items, outputFormat)
 
 	@CommandHandler("list", help="List open findings, todos and questions.")
 	@ListOptions
 	@LongValuedFlagList("--kind", dest="kinds", metaName="KIND", help="finding, todo or question; repeat for more.")
 	def HandleList(self, args: Namespace) -> None:
-		"""List items of all or the selected kinds."""
-		kinds = tuple(Kind(CheckChoice("kind", kind, tuple(k.value for k in Kind))) for kind in args.kinds) if args.kinds else tuple(Kind)
+		"""
+		Handle program calls with command ``list``: items of all or the selected kinds.
+
+		:param args: Parsed arguments.
+		"""
+		kinds = tuple(Kind(str(Kind.Parse(kind))) for kind in args.kinds) if args.kinds else tuple(Kind)
 		self._List(args, kinds)
 
 	@CommandHandler("list-findings", help="List open findings.")
 	@ListOptions
 	def HandleListFindings(self, args: Namespace) -> None:
-		"""List findings."""
-		self._List(args, (Kind.Finding,))
+		"""
+		Handle program calls with command ``list-findings``.
+
+		:param args: Parsed arguments.
+		"""
+		self._List(args, (Kind.Finding, ))
 
 	@CommandHandler("list-todos", help="List open todos.")
 	@ListOptions
 	def HandleListTodos(self, args: Namespace) -> None:
-		"""List todos."""
-		self._List(args, (Kind.Todo,))
+		"""
+		Handle program calls with command ``list-todos``.
+
+		:param args: Parsed arguments.
+		"""
+		self._List(args, (Kind.Todo, ))
 
 	@CommandHandler("list-questions", help="List open questions.")
 	@ListOptions
 	def HandleListQuestions(self, args: Namespace) -> None:
-		"""List questions."""
-		self._List(args, (Kind.Question,))
+		"""
+		Handle program calls with command ``list-questions``.
+
+		:param args: Parsed arguments.
+		"""
+		self._List(args, (Kind.Question, ))
 
 	@CommandHandler("show", help="Show items; for an unknown ID, what renumbering did to it.")
 	@DirOption
 	@StringListArgument("ids", "ID", help="Item IDs.")
-	@FormatOption(("yaml", "json", "md"), "yaml")
+	@FormatOption((OutputFormat.YAML, OutputFormat.JSON, OutputFormat.Markdown))
 	def HandleShow(self, args: Namespace) -> None:
-		"""Print items. An ID that renumbering archived is shown from the archive with its history."""
+		"""
+		Handle program calls with command ``show``. An ID that renumbering archived is shown from the archive.
+
+		:param args: Parsed arguments.
+		"""
+		outputFormat = self._Format(args, (OutputFormat.YAML, OutputFormat.JSON, OutputFormat.Markdown))
 		workspace = self._Workspace(args)
 		items = []
-		for itemId in args.ids:
+		for value in args.ids:
+			itemId = ItemId.Parse(value)
 			try:
-				items.append(workspace.Locate(itemId).Item)
-			except FindingsError:
+				items.append(workspace.Locate(itemId))
+			except ItemError:
 				if (archived := workspace.FindArchived(itemId)) is None:
 					raise
+
 				for event in workspace.History(itemId):
-					print(f"# {event}")
+					self.WriteNormal(f"# {event}")
 				items.append(archived)
-		print(FormatItems(items, args.format or "yaml"))
+
+		self._WriteItems(items, outputFormat)
 
 	@CommandHandler("open-questions", help="Open questions as Markdown, ready to present.")
 	@RepoOptions
 	@LongFlag("--all-repos", dest="all_repos", help="All registered repositories.")
 	@LongValuedFlag("--not-asked-since", dest="not_asked_since", metaName="30m|12h|2d|ISO", optional=True, help="Only questions not presented since then.")
 	@LongValuedFlag("--min-priority", dest="min_priority", metaName="PRIORITY", optional=True, help="Only this priority or higher.")
-	@FormatOption(ITEM_FORMATS, "md")
+	@FormatOption((OutputFormat.Markdown, OutputFormat.Table, OutputFormat.Ids, OutputFormat.JSON, OutputFormat.YAML))
 	def HandleOpenQuestions(self, args: Namespace) -> None:
-		"""Print open questions: highest priority first, never-asked and longest-unasked first within a priority."""
-		cutoff = _Cutoff(args.not_asked_since) if args.not_asked_since else None
-		if args.min_priority is not None:
-			CheckChoice("priority", args.min_priority, PRIORITIES)
+		"""
+		Handle program calls with command ``open-questions``.
+
+		Highest priority first; within a priority, never asked and longest unasked first.
+
+		:param args: Parsed arguments.
+		"""
+		outputFormat = self._Format(args, (OutputFormat.Markdown, OutputFormat.Table, OutputFormat.Ids, OutputFormat.JSON, OutputFormat.YAML))
+		cutoff = None if args.not_asked_since is None else self._ParseCutoff(args.not_asked_since)
+		minimumPriority = self._Priority(args.min_priority)
 		workspace = self._Workspace(args)
-		questions = [
-			item for database in self._Selected(workspace, args) for _, item in database.Items(("questions",))
-			if item["status"] == "open"
-			and (cutoff is None or str(item.get("last-asked-at", "")) < cutoff)
-			and (args.min_priority is None or PriorityRank(item["priority"]) >= PriorityRank(args.min_priority))
-		]
-		questions.sort(key=lambda item: (-PriorityRank(item["priority"]), str(item.get("last-asked-at", "")), ItemId.Parse(item["id"]).SortKey))
-		print(FormatItems(questions, args.format or "md"))
+
+		questions: list[Question] = []
+		for database in self._Selected(workspace, args):
+			for item in database.Items((Kind.Question, )):
+				assert isinstance(item, Question)
+				if item.Status is not QuestionStatus.Open:
+					continue
+				elif cutoff is not None and (item.LastAskedAt or "") >= cutoff:
+					continue
+				elif minimumPriority is not None and item.Priority.Rank < minimumPriority.Rank:
+					continue
+
+				questions.append(item)
+
+		questions.sort(key=lambda question: (-question.Priority.Rank, question.LastAskedAt or "", question.Id.SortKey))
+		self._WriteItems(questions, outputFormat)
 
 	@CommandHandler("pipelines", help="List investigated CI runs of open findings and todos.")
 	@RepoOptions
@@ -570,32 +828,67 @@ class Application(ArgParseHelperMixin):
 	@LongFlag("--all", dest="all", help="Include closed items.")
 	@LongValuedFlagList("--result", dest="results", metaName="RESULT", help="Only this result; repeat for more.")
 	@LongValuedFlagList("--next-action", dest="next_actions", metaName="ACTION", help="Only this next action; repeat for more.")
-	@FormatOption(("table", "json", "yaml"), "table")
+	@FormatOption((OutputFormat.Table, OutputFormat.JSON, OutputFormat.YAML))
 	def HandlePipelines(self, args: Namespace) -> None:
-		"""Print one row per pipeline run, most recently checked first."""
+		"""
+		Handle program calls with command ``pipelines``: one row per pipeline run, most recently checked first.
+
+		:param args: Parsed arguments.
+		"""
+		outputFormat = self._Format(args, (OutputFormat.Table, OutputFormat.JSON, OutputFormat.YAML))
+		results = {PipelineResult.Parse(result) for result in args.results or ()}
+		nextActions = {NextAction.Parse(action) for action in args.next_actions or ()}
 		workspace = self._Workspace(args)
-		rows = []
+
+		rows: list[dict[str, Any]] = []
 		for database in self._Selected(workspace, args):
-			for section, item in database.Items(("findings", "todos")):
-				if not args.all and IsClosed(item):
+			for item in database.Items((Kind.Finding, Kind.Todo)):
+				assert isinstance(item, WorkItem)
+				if not args.all and item.IsClosed:
 					continue
-				for pipeline in item.get("pipelines") or ():
-					row = {"id": str(item["id"]), "title": str(item["title"]), **ToPlain(pipeline)}
-					if args.results and row["result"] not in args.results:
+
+				for pipeline in item.Pipelines:
+					if results and pipeline.Result not in results:
 						continue
-					if args.next_actions and row.get("next-action") not in args.next_actions:
+					elif nextActions and pipeline.NextAction not in nextActions:
 						continue
-					rows.append(row)
+
+					rows.append({"id": str(item.Id), "title": item.Title, **pipeline.ToDict()})
 		rows.sort(key=lambda row: row["checked-at"], reverse=True)
-		print(FormatPipelines(rows, args.format or "table"))
+
+		if outputFormat is OutputFormat.JSON:
+			self.WriteResult(json_dumps(rows, indent=2, ensure_ascii=False))
+		elif outputFormat is OutputFormat.YAML:
+			self.WriteResult(YAMLFile.Dump(rows).rstrip("\n") if rows else "[]")
+		else:
+			table = TextTable("ID", "RESULT", "NEXT", "CHECKED", "URL")
+			table.AddRows((row["id"], row["result"], row.get("next-action", "-"), row["checked-at"], row["url"]) for row in rows)
+			self.WriteResult(str(table) if len(table) > 0 else "(no pipelines)")
 
 	@CommandHandler("stats", help="Count items per kind and status.")
 	@RepoOptions
 	@LongFlag("--all-repos", dest="all_repos", help="All registered repositories.")
+	@FormatOption((OutputFormat.Table, OutputFormat.JSON))
 	def HandleStats(self, args: Namespace) -> None:
-		"""Print a summary per repository."""
-		workspace = self._Workspace(args)
-		print("\n".join(FormatStats(database.Plain()) for database in self._Selected(workspace, args)))
+		"""
+		Handle program calls with command ``stats``: a summary per repository.
+
+		:param args: Parsed arguments.
+		"""
+		outputFormat = self._Format(args, (OutputFormat.Table, OutputFormat.JSON))
+		statistics = [database.Statistics() for database in self._Selected(self._Workspace(args), args)]
+		if outputFormat is OutputFormat.JSON:
+			self.WriteResult(json_dumps(statistics, indent=2, ensure_ascii=False))
+			return
+
+		lines = []
+		for summary in statistics:
+			lines.append(f"{summary['prefix']} {summary['name']}  (next {', '.join(summary['next-ids'])})")
+			for kind in Kind:
+				counts = summary[kind.Section]
+				detail = ", ".join(f"{status}={count}" for status, count in counts["statuses"].items())
+				lines.append(f"  {(kind.Section + ':').ljust(11)} {counts['total']} total, {counts['open']} open" + (f"  ({detail})" if detail else ""))
+		self.WriteResult("\n".join(lines))
 
 	# --- change ----------------------------------------------------------------------------------------------------------
 
@@ -618,66 +911,101 @@ class Application(ArgParseHelperMixin):
 	@LongValuedFlagList("--add-pr", dest="add_prs", metaName="REF", help="Add a pull request reference.")
 	@LongValuedFlagList("--remove-pr", dest="remove_prs", metaName="REF", help="Remove a pull request reference.")
 	def HandleUpdate(self, args: Namespace) -> None:
-		"""Change an item."""
+		"""
+		Handle program calls with command ``update``.
+
+		:param args: Parsed arguments.
+		"""
 		keys = {"labels": "labels", "locations": "locations", "related_ids": "related-ids", "issues": "related-issues", "prs": "related-pullrequests"}
 		add = {key: getattr(args, f"add_{dest}") for dest, key in keys.items() if getattr(args, f"add_{dest}")}
 		remove = {key: getattr(args, f"remove_{dest}") for dest, key in keys.items() if getattr(args, f"remove_{dest}")}
+		for relatedId in (*add.get("related-ids", ()), *remove.get("related-ids", ())):
+			ItemId.Parse(relatedId)
+
+		itemId = ItemId.Parse(args.id)
 		description = self._Text(args, "description")
 		answer = self._Text(args, "answer")
+		priority = self._Priority(args.priority)
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.Update(
-			args.id, title=args.title, description=description, priority=args.priority, status=args.status, answer=answer,
-			add=add, remove=remove,
+
+		workspace.Change(lambda: workspace.Update(
+			itemId, title=args.title, description=description, priority=priority,
+			status=self._Status(workspace.Locate(itemId).KIND, args.status), answer=answer, add=add, remove=remove,
 		))
-		print(args.id)
+		self.WriteResult(str(itemId))
 
 	@CommandHandler("set-status", help="Set an item's status.")
 	@DirOption
 	@StringArgument("id", "ID", help="The item.")
 	@StringArgument("status", "STATUS", help="The new status.")
 	def HandleSetStatus(self, args: Namespace) -> None:
-		"""Set the status of an item."""
+		"""
+		Handle program calls with command ``set-status``.
+
+		:param args: Parsed arguments.
+		"""
+		itemId = ItemId.Parse(args.id)
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.Update(args.id, status=args.status))
-		print(f"{args.id} {args.status}")
+		workspace.Change(lambda: workspace.Update(itemId, status=self._Status(workspace.Locate(itemId).KIND, args.status)))
+		self.WriteResult(f"{itemId} {args.status}")
 
 	@CommandHandler("close", help="Close items: findings -> resolved, todos -> done, questions -> obsolete.")
 	@DirOption
 	@StringListArgument("ids", "ID", help="The items.")
 	@LongValuedFlag("--status", dest="status", metaName="STATUS", optional=True, help="A different closed status, e.g. wont-fix.")
 	def HandleClose(self, args: Namespace) -> None:
-		"""Close one or more items."""
+		"""
+		Handle program calls with command ``close``: close one or more items.
+
+		:param args: Parsed arguments.
+		"""
+		itemIds = [ItemId.Parse(value) for value in args.ids]
 		workspace = self._Workspace(args)
-		statuses = self._Write(workspace, lambda: [workspace.Close(itemId, args.status) for itemId in args.ids])
-		for itemId, status in zip(args.ids, statuses):
-			print(f"{itemId} {status}")
+		statuses = workspace.Change(lambda: [
+			workspace.Close(itemId, self._Status(workspace.Locate(itemId).KIND, args.status)) for itemId in itemIds
+		])
+		self.WriteResult("\n".join(f"{itemId} {status}" for itemId, status in zip(itemIds, statuses)))
 
 	@CommandHandler("link", help="Relate two items (both ways, also across repositories).")
 	@DirOption
 	@StringArgument("first", "ID1", help="An item.")
 	@StringArgument("second", "ID2", help="Another item.")
 	def HandleLink(self, args: Namespace) -> None:
-		"""Relate two items."""
-		if args.first == args.second:
-			raise FindingsError("An item can't relate to itself.")
+		"""
+		Handle program calls with command ``link``.
+
+		:param args: Parsed arguments.
+		"""
+		first = ItemId.Parse(args.first)
+		second = ItemId.Parse(args.second)
+		if first == second:
+			raise InvalidValueError("An item can't relate to itself.")
+
 		workspace = self._Workspace(args)
 
 		def link() -> None:
-			workspace.Locate(args.second)   # fails early for an unknown item
-			workspace.Update(args.first, add={"related-ids": [args.second]})
+			"""Nested function relating both items; the second must exist."""
+			workspace.Locate(second)
+			workspace.Update(first, add={"related-ids": [str(second)]})
 
-		self._Write(workspace, link)
-		print(f"linked {args.first} <-> {args.second}")
+		workspace.Change(link)
+		self.WriteNormal(f"Linked {first} <-> {second}")
 
 	@CommandHandler("unlink", help="Remove the relation of two items.")
 	@DirOption
 	@StringArgument("first", "ID1", help="An item.")
 	@StringArgument("second", "ID2", help="Another item.")
 	def HandleUnlink(self, args: Namespace) -> None:
-		"""Remove a relation."""
+		"""
+		Handle program calls with command ``unlink``.
+
+		:param args: Parsed arguments.
+		"""
+		first = ItemId.Parse(args.first)
+		second = ItemId.Parse(args.second)
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.Update(args.first, remove={"related-ids": [args.second]}))
-		print(f"unlinked {args.first} <-> {args.second}")
+		workspace.Change(lambda: workspace.Update(first, remove={"related-ids": [str(second)]}))
+		self.WriteNormal(f"Unlinked {first} <-> {second}")
 
 	@CommandHandler("promote", help="Create a todo for a finding; both get linked.")
 	@DirOption
@@ -685,38 +1013,55 @@ class Application(ArgParseHelperMixin):
 	@LongValuedFlag("--title", dest="title", metaName="TEXT", optional=True, help="Title of the todo (default: the finding's).")
 	@LongValuedFlag("--priority", dest="priority", metaName="PRIORITY", optional=True, help="Priority of the todo (default: the finding's).")
 	def HandlePromote(self, args: Namespace) -> None:
-		"""Create a linked todo for a finding and print its ID."""
+		"""
+		Handle program calls with command ``promote``: create a linked todo and write its ID.
+
+		:param args: Parsed arguments.
+		"""
+		findingId = ItemId.Parse(args.id)
+		priority = self._Priority(args.priority)
 		workspace = self._Workspace(args)
-		print(self._Write(workspace, lambda: workspace.Promote(args.id, args.title, args.priority)))
+		todo = workspace.Change(lambda: workspace.Promote(findingId, args.title, priority))
+		self.WriteResult(str(todo.Id))
 
 	@CommandHandler("delete", help="Delete an item and references to it; prefer 'close'.")
 	@DirOption
 	@StringArgument("id", "ID", help="The item.")
 	def HandleDelete(self, args: Namespace) -> None:
-		"""Delete an item."""
+		"""
+		Handle program calls with command ``delete``.
+
+		:param args: Parsed arguments.
+		"""
+		itemId = ItemId.Parse(args.id)
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.Delete(args.id))
-		print(f"deleted {args.id} (its number is not reused)")
+		workspace.Change(lambda: workspace.Delete(itemId))
+		self.WriteNormal(f"Deleted {itemId}; its number isn't given out again.")
 
 	@CommandHandler("renumber", help="Archive closed items and renumber the open ones of a repository from 1.")
 	@DirOption
 	@StringArgument("prefix", "PREFIX", help="The repository's prefix.")
 	@LongFlag("--dry-run", dest="dry_run", help="Only show the mapping and the files that would change.")
 	def HandleRenumber(self, args: Namespace) -> None:
-		"""Renumber a repository; print the mapping, archived IDs and changed files."""
+		"""
+		Handle program calls with command ``renumber``: write the mapping, the archived IDs and the changed files.
+
+		:param args: Parsed arguments.
+		"""
 		workspace = self._Workspace(args)
 		if args.dry_run:
 			result = workspace.Renumber(args.prefix, dryRun=True)
 		else:
-			result = self._Write(workspace, lambda: workspace.Renumber(args.prefix))
-		prefix = "would " if args.dry_run else ""
-		print(f"{prefix}archive {len(result.Archived)} closed items: {', '.join(result.Archived) or '-'}")
-		print(f"{prefix}renumber {len(result.Mapping)} items:")
-		for old, new in result.Mapping.items():
-			print(f"  {old} -> {new}")
-		print(f"{prefix}change {len(result.Files)} files:")
+			result = workspace.Change(lambda: workspace.Renumber(args.prefix))
+
+		would = "would " if args.dry_run else ""
+		self.WriteNormal(f"{would}archive {len(result.Archived)} closed items: {', '.join(result.Archived) or '-'}")
+		self.WriteNormal(f"{would}renumber {len(result.Mapping)} items:")
+		for oldId, newId in result.Mapping.items():
+			self.WriteNormal(f"{oldId} -> {newId}", indent=1)
+		self.WriteNormal(f"{would}change {len(result.Files)} files:")
 		for path in result.Files:
-			print(f"  {path}")
+			self.WriteNormal(str(path), indent=1)
 
 	# --- questions -------------------------------------------------------------------------------------------------------
 
@@ -726,11 +1071,16 @@ class Application(ArgParseHelperMixin):
 	@LongValuedFlag("--title", dest="title", metaName="TEXT", help="One-line title.")
 	@TextOptions("description", "Consequences, effort, risks")
 	def HandleAddProposal(self, args: Namespace) -> None:
-		"""Add a proposal."""
+		"""
+		Handle program calls with command ``add-proposal``.
+
+		:param args: Parsed arguments.
+		"""
+		questionId = ItemId.Parse(args.id)
 		description = self._Text(args, "description")
 		workspace = self._Workspace(args)
-		label = self._Write(workspace, lambda: workspace.AddProposal(args.id, args.title, description))
-		print(f"{args.id} {label}")
+		label = workspace.Change(lambda: workspace.AddProposal(questionId, args.title, description))
+		self.WriteResult(f"{questionId} {label}")
 
 	@CommandHandler("update-proposal", help="Change a proposal.")
 	@DirOption
@@ -739,21 +1089,31 @@ class Application(ArgParseHelperMixin):
 	@LongValuedFlag("--title", dest="title", metaName="TEXT", optional=True, help="New title.")
 	@TextOptions("description", "New description; empty removes it")
 	def HandleUpdateProposal(self, args: Namespace) -> None:
-		"""Change a proposal."""
+		"""
+		Handle program calls with command ``update-proposal``.
+
+		:param args: Parsed arguments.
+		"""
+		questionId = ItemId.Parse(args.id)
 		description = self._Text(args, "description")
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.UpdateProposal(args.id, args.label, args.title, description))
-		print(f"{args.id} {args.label}")
+		workspace.Change(lambda: workspace.UpdateProposal(questionId, args.label, args.title, description))
+		self.WriteResult(f"{questionId} {args.label}")
 
 	@CommandHandler("withdraw-proposal", help="Withdraw a proposal; its label is not reused.")
 	@DirOption
 	@StringArgument("id", "QID", help="The question.")
 	@StringArgument("label", "LABEL", help="The proposal's label.")
 	def HandleWithdrawProposal(self, args: Namespace) -> None:
-		"""Withdraw a proposal."""
+		"""
+		Handle program calls with command ``withdraw-proposal``.
+
+		:param args: Parsed arguments.
+		"""
+		questionId = ItemId.Parse(args.id)
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.WithdrawProposal(args.id, args.label))
-		print(f"{args.id} {args.label} withdrawn")
+		workspace.Change(lambda: workspace.WithdrawProposal(questionId, args.label))
+		self.WriteNormal(f"Withdrew proposal {args.label} of {questionId}.")
 
 	@CommandHandler("recommend", help="Recommend a proposal and say why.")
 	@DirOption
@@ -761,13 +1121,16 @@ class Application(ArgParseHelperMixin):
 	@StringArgument("label", "LABEL", help="The recommended proposal.")
 	@TextOptions("reason", "Why this proposal")
 	def HandleRecommend(self, args: Namespace) -> None:
-		"""Recommend a proposal."""
+		"""
+		Handle program calls with command ``recommend``.
+
+		:param args: Parsed arguments.
+		"""
+		questionId = ItemId.Parse(args.id)
 		reason = self._Text(args, "reason")
-		if not reason:
-			raise FindingsError("--reason or --reason-file is required.")
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.Recommend(args.id, args.label, reason))
-		print(f"{args.id} recommends {args.label}")
+		workspace.Change(lambda: workspace.Recommend(questionId, args.label, reason))
+		self.WriteNormal(f"{questionId} recommends {args.label}.")
 
 	@CommandHandler("answer", help="Record the answer to a question.")
 	@DirOption
@@ -776,75 +1139,141 @@ class Application(ArgParseHelperMixin):
 	@TextOptions("answer", "The answer")
 	@LongValuedFlag("--by", dest="by", metaName="WHO", optional=True, help="Who answered (default: human).")
 	def HandleAnswer(self, args: Namespace) -> None:
-		"""Record an answer."""
+		"""
+		Handle program calls with command ``answer``.
+
+		:param args: Parsed arguments.
+		"""
+		questionId = ItemId.Parse(args.id)
 		answer = self._Text(args, "answer")
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.Answer(args.id, args.choose, answer, args.by or "human"))
-		print(f"{args.id} answered")
+		workspace.Change(lambda: workspace.Answer(questionId, args.choose, answer, "human" if args.by is None else args.by))
+		self.WriteNormal(f"{questionId} answered.")
 
 	@CommandHandler("mark-asked", help="Record that questions were presented.")
 	@DirOption
 	@StringListArgument("ids", "QID", help="The questions.")
 	def HandleMarkAsked(self, args: Namespace) -> None:
-		"""Set last-asked-at and increase ask-count."""
+		"""
+		Handle program calls with command ``mark-asked``: set ``last-asked-at`` and increase ``ask-count``.
+
+		:param args: Parsed arguments.
+		"""
+		questionIds = [ItemId.Parse(value) for value in args.ids]
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.MarkAsked(args.ids))
-		print(" ".join(args.ids))
+		workspace.Change(lambda: workspace.MarkAsked(questionIds))
+		self.WriteResult(" ".join(str(questionId) for questionId in questionIds))
 
 	# --- pipelines -------------------------------------------------------------------------------------------------------
 
 	@CommandHandler("add-pipeline", help="Record an investigated CI run for a finding or todo.")
 	@PipelineOptions
 	def HandleAddPipeline(self, args: Namespace) -> None:
-		"""Add a pipeline run."""
+		"""
+		Handle program calls with command ``add-pipeline``.
+
+		:param args: Parsed arguments.
+		"""
+		itemId = ItemId.Parse(args.id)
+		if (result := PipelineResult.Parse(args.result)) is None:
+			ex = InvalidValueError("Pipeline without a result.")
+			ex.add_note("Give --result=RESULT.")
+			raise ex
+
+		nextAction = NextAction.Parse(args.next_action)
 		comment = self._Text(args, "comment")
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.SetPipeline(args.id, args.url, args.result, args.next_action, comment, create=True))
-		print(args.id)
+		workspace.Change(lambda: workspace.AddPipeline(itemId, args.url, result, nextAction, comment))
+		self.WriteResult(str(itemId))
 
 	@CommandHandler("update-pipeline", help="Update a recorded CI run.")
 	@PipelineOptions
 	def HandleUpdatePipeline(self, args: Namespace) -> None:
-		"""Update a pipeline run."""
+		"""
+		Handle program calls with command ``update-pipeline``.
+
+		:param args: Parsed arguments.
+		"""
+		itemId = ItemId.Parse(args.id)
+		result = PipelineResult.Parse(args.result)
+		nextAction = NextAction.Parse(args.next_action)
 		comment = self._Text(args, "comment")
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.SetPipeline(args.id, args.url, args.result, args.next_action, comment, create=False))
-		print(args.id)
+		workspace.Change(lambda: workspace.UpdatePipeline(itemId, args.url, result, nextAction, comment))
+		self.WriteResult(str(itemId))
 
 	@CommandHandler("remove-pipeline", help="Remove a recorded CI run.")
 	@DirOption
 	@StringArgument("id", "ID", help="The finding or todo.")
 	@LongValuedFlag("--url", dest="url", metaName="URL", help="URL of the run.")
 	def HandleRemovePipeline(self, args: Namespace) -> None:
-		"""Remove a pipeline run."""
+		"""
+		Handle program calls with command ``remove-pipeline``.
+
+		:param args: Parsed arguments.
+		"""
+		itemId = ItemId.Parse(args.id)
 		workspace = self._Workspace(args)
-		self._Write(workspace, lambda: workspace.RemovePipeline(args.id, args.url))
-		print(args.id)
+		workspace.Change(lambda: workspace.RemovePipeline(itemId, args.url))
+		self.WriteResult(str(itemId))
 
+	@staticmethod
+	def _ParseCutoff(value: str) -> str:
+		"""
+		Convert ``--not-asked-since`` into a timestamp.
 
-def _Cutoff(value: str) -> str:
-	"""
-	Convert ``--not-asked-since`` into a timestamp.
+		:param value:              ``30m``, ``12h``, ``2d`` or a timestamp ``YYYY-MM-DDTHH:MM:SSZ``.
+		:returns:                  The timestamp.
+		:raises InvalidValueError: For any other value.
+		"""
+		units = {"m": "minutes", "h": "hours", "d": "days"}
+		if len(value) >= 2 and value[:-1].isdigit() and value[-1] in units:
+			moment = datetime.now(timezone.utc) - timedelta(**{units[value[-1]]: int(value[:-1])})
+			return moment.strftime(Timestamp.FORMAT)
 
-	:param value:          ``30m``, ``12h``, ``2d`` or a timestamp ``YYYY-MM-DDTHH:MM:SSZ``.
-	:returns:              The timestamp.
-	:raises FindingsError: For any other value.
-	"""
-	units = {"m": "minutes", "h": "hours", "d": "days"}
-	if len(value) >= 2 and value[:-1].isdigit() and value[-1] in units:
-		moment = datetime.now(timezone.utc) - timedelta(**{units[value[-1]]: int(value[:-1])})
-		return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
-	if len(value) == 20 and value.endswith("Z") and "T" in value:
+		try:
+			datetime.strptime(value, Timestamp.FORMAT)
+		except ValueError as cause:
+			ex = InvalidValueError(f"'{value}' is neither a duration nor a timestamp.")
+			ex.add_note("Use e.g. 30m, 12h, 2d or 2026-11-30T10:00:00Z.")
+			raise ex from cause
+
 		return value
-	raise FindingsError(f"Invalid --not-asked-since '{value}' - use e.g. 30m, 12h, 2d or 2026-11-30T10:00:00Z.")
 
 
 @export
-def main(argv: list[str] | None = None) -> int:
+def main() -> NoReturn:
 	"""
-	Entry point of the ``findings`` program.
+	Entrypoint to start program execution.
 
-	:param argv: Optional, the arguments. Default: ``sys.argv[1:]``.
-	:returns:    The exit code.
+	This function should be called either from:
+
+	* ``if __name__ == "__main__":`` or
+	* the ``findings`` console script, which ``setup.py`` registers.
+
+	An error of pyFindings is written with its notes and exits with ``1``; a usage error exits with ``2``; any other
+	exception is a bug and is printed with its traceback.
 	"""
-	return Application().Main(argv)
+	program = Application()
+	program.Configure(
+		verbose=("--verbose" in sys_argv),
+		debug=("--debug" in sys_argv),
+		quiet=("--quiet" in sys_argv),
+	)
+	try:
+		program.Run()
+	except FindingsException as ex:
+		program.WriteError(ex.Message)
+		for note in ex.Notes:
+			program.WriteErrorNote(note)
+		program.Exit(1)
+	except ArgumentError as ex:
+		program.WriteError(str(ex))
+		program.WriteErrorNote("See: findings help")
+		program.Exit(2)
+	except NotImplementedError as ex:
+		program.PrintNotImplementedError(ex)
+	except Exception as ex:
+		program.PrintException(ex)
+
+	program.Exit()

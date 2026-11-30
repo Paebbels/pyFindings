@@ -1,0 +1,17 @@
+{
+  "name": "pyFindings",
+  "owner": {
+    "name": "Patrick Lehmann",
+    "url": "https://github.com/Paebbels"
+  },
+  "metadata": {
+    "description": "The findings plugin: a per-repository database of findings, todos and questions for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "findings",
+      "source": "./",
+      "description": "Per-repository database of findings, todos and questions."
+    }
+  ]
+}

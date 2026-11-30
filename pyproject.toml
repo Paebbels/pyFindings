@@ -1,0 +1,95 @@
+[build-system]
+requires = [
+  "setuptools >= 84.2.1",
+  "pyTooling >= 10.3.0, < 11.0"
+]
+build-backend = "setuptools.build_meta"
+
+[tool.pylint.format]
+indent-string="\t"
+max-line-length = 120
+ignore-long-lines = "^.{0,110}#: .*"
+
+[tool.pylint.basic]
+argument-naming-style = "camelCase"
+attr-naming-style = "camelCase"
+class-attribute-naming-style = "camelCase"
+class-const-naming-style = "UPPER_CASE"
+class-naming-style = "PascalCase"
+const-naming-style = "UPPER_CASE"
+function-naming-style = "camelCase"
+inlinevar-naming-style = "camelCase"
+method-naming-style = "PascalCase"
+module-naming-style = "any"
+variable-naming-style = "camelCase"
+
+[tool.mypy]
+packages = ["pyFindings"]
+python_version = "3.15"
+strict = true
+pretty = true
+show_error_context = true
+show_error_codes = true
+namespace_packages = true
+html_report = "report/typing"
+
+[tool.pytest]
+addopts = ["--tb=native"]
+# Don't set 'python_classes = *', otherwise pytest doesn't search for classes derived from unittest.TestCase
+python_files = ["*"]
+python_functions = ["test_*"]
+filterwarnings = [
+	"error::DeprecationWarning",
+	"error::PendingDeprecationWarning"
+]
+junit_xml = "report/unit/UnittestReportSummary.xml"
+junit_logging = "all"
+
+[tool.pyedaa-reports]
+junit_xml = "report/unit/unittest.xml"
+
+[tool.interrogate]
+color = true
+verbose = 1             # possible values: 0 (minimal output), 1 (-v), 2 (-vv)
+fail-under = 90
+exclude = [
+	"build",
+	"dist",
+	"doc",
+	"tests",
+	"setup.py"
+]
+ignore-setters = true
+ignore-nested-functions = true   # Nested helper functions are implementation-internal and never rendered by Sphinx.
+
+[tool.coverage.run]
+branch = true
+relative_files = true
+patch = ["subprocess"]
+omit = [
+	"*site-packages*",
+	"setup.py",
+	"tests/unit/*",
+	"tests/app/*"
+]
+
+[tool.coverage.report]
+skip_covered = false
+skip_empty = true
+exclude_lines = [
+	"pragma: no cover",
+	"raise NotImplementedError"
+]
+omit = [
+	"tests/*"
+]
+
+[tool.coverage.xml]
+output = "report/coverage/coverage.xml"
+
+[tool.coverage.json]
+output = "report/coverage/coverage.json"
+
+[tool.coverage.html]
+directory = "report/coverage/html"
+title="Code Coverage of pyFindings"

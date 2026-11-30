@@ -1,0 +1,73 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://Paebbels.GitHub.io/pyFindings/Schemas/Archive-v0.1.schema.json",
+	"title": "pyFindings archive v0.1",
+	"description": "<repo>.archive.yaml in the findings data directory: history of 'findings renumber' runs. Archived items keep their old IDs and content. Read and written by pyFindings.Database.Archive.",
+	"type": "object",
+	"required": [
+		"format-version",
+		"repository",
+		"renumberings"
+	],
+	"additionalProperties": false,
+	"properties": {
+		"format-version": {
+			"description": "Version of the structure this file is written in; a file of another version is rejected.",
+			"const": "0.1"
+		},
+		"repository": {
+			"type": "object",
+			"required": [
+				"name",
+				"prefix"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"name": {
+					"type": "string"
+				},
+				"prefix": {
+					"type": "string",
+					"pattern": "^[A-Z]{1,6}$"
+				}
+			}
+		},
+		"renumberings": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": [
+					"at",
+					"mapping",
+					"archived"
+				],
+				"additionalProperties": false,
+				"properties": {
+					"at": {
+						"type": "string",
+						"pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+					},
+					"mapping": {
+						"type": "object",
+						"description": "Old ID -> new ID.",
+						"additionalProperties": {
+							"type": "string"
+						}
+					},
+					"archived": {
+						"type": "array",
+						"description": "Closed items moved out of the database, unchanged.",
+						"items": {
+							"type": "object",
+							"required": [
+								"id",
+								"title",
+								"status"
+							]
+						}
+					}
+				}
+			}
+		}
+	}
+}

@@ -37,8 +37,8 @@ from pyTooling.Testing        import Testcase
 
 from pyFindings               import FindingsException, ProposalError
 from pyFindings.Database      import Database, YAMLFile
-from pyFindings.Item          import Question, Todo
-from pyFindings.Model         import ItemId, Priority, TodoStatus
+from pyFindings.Item          import Finding, Question, Todo, WorkItem
+from pyFindings.Model         import ItemId, Kind, Priority, TodoStatus
 
 
 class Items(Testcase):
@@ -127,6 +127,16 @@ class Files(Testcase):
 		self.assertStartsWith(text, "# yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Findings-v0.1.schema.json\n")
 		self.assertIn('format-version: "0.1"\n', text)
 		self.assertEqual("VM1", str(database.AllocateId(Todo.KIND)))
+
+	def test_ItemsOfType(self) -> None:
+		"""Items are selected by class: a base class selects the kinds deriving from it."""
+		database = Database(Path("pyVHDLModel.findings.yaml"), "pyVHDLModel", "VM")
+		database.AddItem(Todo(database.AllocateId(Kind.Todo), "A todo"))
+		database.AddItem(Question(database.AllocateId(Kind.Question), "A question?"))
+		database.AddItem(Finding(database.AllocateId(Kind.Finding), "A finding"))
+
+		self.assertEqual(["VM-Q1"], [str(item.Id) for item in database.ItemsOfType(Question)])
+		self.assertEqual(["VM2", "VM1"], [str(item.Id) for item in database.ItemsOfType(WorkItem)])
 
 	def test_RoundTripKeepsComments(self) -> None:
 		"""Loading and writing a file keeps its comments, also after a change."""

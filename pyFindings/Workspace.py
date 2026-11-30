@@ -48,8 +48,8 @@ from pyFindings            import DataDirectoryLockedError, DataDirectoryNotFoun
                                   LabelInUseError, NoRepositorySelectedError, PipelineError, PrefixInUseError, \
                                   RepositoryExistsError, UnknownItemError, UnknownPrefixError, UnknownRepositoryError, \
                                   ValidationError, WrongKindError
-from pyFindings.Database   import ARCHIVE_SUFFIX, DATABASE_SUFFIX, INDEX_FILE_NAME, Archive, Database, Repository, \
-                                  RepositoryIndex, YAMLFile
+from pyFindings.Database   import ARCHIVE_SUFFIX, DATABASE_SUFFIX, INDEX_FILE_NAME, Archive, Database, ItemT, \
+                                  Repository, RepositoryIndex, YAMLFile
 from pyFindings.Git        import GitWorkingCopy
 from pyFindings.Item       import ITEM_CLASSES, EstimatedItem, IdRewriter, Item, Pipeline, Question, Rollout, WorkItem
 from pyFindings.Lock       import FileLock, FileLockError
@@ -587,7 +587,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 			ex.add_note(event)
 		raise ex
 
-	def _LocateKind(self, itemId: ItemId, itemType: type[Item], what: str) -> Item:
+	def _LocateKind(self, itemId: ItemId, itemType: type[ItemT], what: str) -> ItemT:
 		"""
 		Find an item and check its type.
 
@@ -744,15 +744,13 @@ class Workspace(metaclass=ExtendedType, slots=True):
 				raise InvalidValueError(f"A {kind} has no effort estimate.")
 
 			item.Effort = effort
-		if targets is not None:
-			targetList = list(targets)
-			if targetList and not isinstance(item, Rollout):
-				raise InvalidValueError(f"A {kind} applies to no repositories; only rollouts do.")
-
+		targetList = [] if targets is None else list(targets)
+		if isinstance(item, Rollout):
 			for prefix in targetList:
 				self.DatabaseOfPrefix(prefix)
-				assert isinstance(item, Rollout)
 				item.AddTarget(prefix)
+		elif len(targetList) > 0:
+			raise InvalidValueError(f"A {kind} applies to no repositories; only rollouts do.")
 
 		database.AddItem(item)
 		self._Relate(item.Id, relatedIdList, add=True)
@@ -917,10 +915,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:raises UnknownItemError: If the item doesn't exist.
 		:raises WrongKindError:   If the item isn't a question.
 		"""
-		question = self._LocateKind(itemId, Question, "question")
-		assert isinstance(question, Question)
-
-		return question
+		return self._LocateKind(itemId, Question, "question")
 
 	def AddProposal(self, questionId: ItemId, title: str, description: Nullable[str] = None) -> str:
 		"""
@@ -1010,10 +1005,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:raises UnknownItemError: If the item doesn't exist.
 		:raises WrongKindError:   If the item is a question.
 		"""
-		item = self._LocateKind(itemId, WorkItem, "finding or todo")
-		assert isinstance(item, WorkItem)
-
-		return item
+		return self._LocateKind(itemId, WorkItem, "finding or todo")
 
 	def AddPipeline(
 		self,
@@ -1093,10 +1085,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:raises UnknownItemError: If the item doesn't exist.
 		:raises WrongKindError:   If the item isn't a rollout.
 		"""
-		rollout = self._LocateKind(itemId, Rollout, "rollout")
-		assert isinstance(rollout, Rollout)
-
-		return rollout
+		return self._LocateKind(itemId, Rollout, "rollout")
 
 	def AddTargets(self, rolloutId: ItemId, prefixes: Iterable[str]) -> None:
 		"""

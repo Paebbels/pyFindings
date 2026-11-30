@@ -888,8 +888,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 		questions: list[Question] = []
 		for database in self._Selected(workspace, args):
-			for item in database.Items((Kind.Question, )):
-				assert isinstance(item, Question)
+			for item in database.ItemsOfType(Question):
 				if item.Status is not QuestionStatus.Open:
 					continue
 				elif cutoff is not None and item.LastAskedAt is not None and item.LastAskedAt >= cutoff:
@@ -922,8 +921,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 		rows: list[dict[str, Any]] = []
 		for database in self._Selected(workspace, args):
-			for item in database.Items((Kind.Finding, Kind.Todo)):
-				assert isinstance(item, WorkItem)
+			for item in database.ItemsOfType(WorkItem):
 				if not args.all and item.IsClosed:
 					continue
 
@@ -1316,8 +1314,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		workspace = self._Workspace(args)
 		rollouts: list[Rollout] = []
 		for database in self._Selected(workspace, args):
-			for item in database.Items((Kind.Rollout, )):
-				assert isinstance(item, Rollout)
+			for item in database.ItemsOfType(Rollout):
 				if args.all or not item.IsClosed:
 					rollouts.append(item)
 		rollouts.sort(key=lambda rollout: (-rollout.Priority.Rank, rollout.Id.SortKey))

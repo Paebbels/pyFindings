@@ -42,7 +42,8 @@ from os                       import chmod, replace
 from pathlib                  import Path
 from re                       import compile as re_compile
 from tempfile                 import NamedTemporaryFile
-from typing                   import TYPE_CHECKING, Any, ClassVar, Iterable, Iterator, Optional as Nullable, Self, cast
+from typing                   import TYPE_CHECKING, Any, ClassVar, Iterable, Iterator, Optional as Nullable, Self, \
+                                     TypeVar, cast
 
 from ruamel.yaml              import YAML
 from ruamel.yaml.comments     import CommentedMap, CommentedSeq
@@ -95,6 +96,9 @@ DEFAULT_LABELS = {
 	"release":         "Preparing, doing or following up a release.",
 }
 """Labels a new ``repositories.yaml`` declares."""
+
+ItemT = TypeVar("ItemT", bound=Item)
+"""An item class, for :meth:`Database.ItemsOfType`."""
 
 
 @export
@@ -750,6 +754,19 @@ class Database(YAMLFile):
 			itemClass = ITEM_CLASSES[kind]
 			for node in self._root.get(kind.Section) or ():
 				yield itemClass.Parse(node, parent=self)
+
+	def ItemsOfType(self, itemType: type[ItemT]) -> Iterator[ItemT]:
+		"""
+		Iterate over the items that are instances of a class, in file order.
+
+		:param itemType: The class, e.g. :class:`~pyFindings.Item.Question` or :class:`~pyFindings.Item.WorkItem`
+		                 (findings and todos).
+		:returns:        The items.
+		"""
+		for kind in Kind:
+			if issubclass(itemClass := ITEM_CLASSES[kind], itemType):
+				for node in self._root.get(kind.Section, ()):
+					yield itemClass.Parse(node, parent=self)
 
 	def Ids(self) -> set[str]:
 		"""

@@ -6,10 +6,10 @@ News
 See :gh:`pyFindings Release Pages <Paebbels/pyFindings/releases>` for detail release notes on every release.
 
 
-Version 0.3.0 (2026)
+Version 0.1.0 (2026)
 ********************
 
-.. topic:: :gh:`v0.3.0 - unreleased <Paebbels/pyFindings/releases/v0.3.0>`
+.. topic:: :gh:`v0.1.0 - unreleased <Paebbels/pyFindings/releases/v0.1.0>`
 
    .. rubric:: New Features
 

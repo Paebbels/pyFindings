@@ -244,8 +244,13 @@
 					"$ref": "#/$defs/markdown"
 				},
 				"locations": {
-					"$ref": "#/$defs/stringList",
-					"description": "path[:line[-line]], relative to the repository root."
+					"type": "array",
+					"uniqueItems": true,
+					"items": {
+						"type": "string",
+						"pattern": "^[^:@\\s][^:@]*(:[1-9][0-9]*(-[1-9][0-9]*)?)?(@[0-9a-f]{7,40})?$"
+					},
+					"description": "path[:line[-line]][@commit], relative to the repository root; the commit tells which version of the file the lines refer to."
 				},
 				"related-ids": {
 					"type": "array",

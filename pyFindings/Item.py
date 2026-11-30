@@ -51,7 +51,7 @@ from pyTooling.Decorators     import export, readonly
 from pyTooling.MetaClasses    import ExtendedType
 
 from pyFindings               import InvalidValueError, ItemError
-from pyFindings.Model         import Effort, ItemId, Kind, NextAction, PipelineResult, Priority, QuestionStatus, \
+from pyFindings.Model         import Effort, ItemId, Kind, Location, NextAction, PipelineResult, Priority, QuestionStatus, \
                                      Status, Timestamp
 
 if TYPE_CHECKING:
@@ -728,7 +728,9 @@ class Item(TitledNode):
 	@property
 	def Locations(self) -> list[str]:
 		"""
-		Property to access the code locations ``path[:line[-line]]``. Reading returns a copy.
+		Property to access the code locations ``path[:line[-line]][@commit]``. Reading returns a copy.
+
+		Assigning raises :exc:`~pyFindings.InvalidValueError` for a value that isn't a :class:`~pyFindings.Model.Location`.
 
 		:returns: The locations.
 		"""
@@ -749,7 +751,9 @@ class Item(TitledNode):
 				ex = TypeError("Parameter 'locations' contains a value not of type 'str'.")
 				ex.add_note(f"Got type '{getFullyQualifiedName(value)}'.")
 				raise ex
-			elif value not in valueList:
+
+			Location.Parse(value)
+			if value not in valueList:
 				valueList.append(value)
 
 		self._Set("locations", valueList)

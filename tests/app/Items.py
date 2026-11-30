@@ -103,6 +103,25 @@ class Create(FindingsTestcase):
 		self.assertIn("A question has no effort estimate.", self.Fails("add-question", "--repo=VM", "--title=Why?", "--effort=m"))
 		self.assertIn("'huge' is not an effort.", self.Fails("update", "VM2", "--effort=huge"))
 
+	def test_LocationCommit(self) -> None:
+		"""A location without a commit is pinned to the working copy's checked-out commit; an explicit one is kept."""
+		gitDirectory = self._workspace / "pyFindings" / ".git"
+		(gitDirectory / "refs" / "heads").mkdir(parents=True)
+		(gitDirectory / "HEAD").write_text("ref: refs/heads/main\n")
+		(gitDirectory / "refs" / "heads" / "main").write_text("3f2a9c1d0e4b5a6978877665544332211aabbccd\n")
+		self.Ok("init", "--repo=pyFindings", "--prefix=F")
+
+		self.Ok("add-finding", "--repo=F", "--title=Bug", "--location=a.py:12-30", "--location=b.py@1234567")
+		self.assertEqual(["a.py:12-30@3f2a9c1d0e4b", "b.py@1234567"], list(self.Data("pyFindings")["findings"][0]["locations"]))
+		self.Ok("update", "F1", "--remove-location=a.py:12-30")
+		self.assertEqual(["b.py@1234567"], list(self.Data("pyFindings")["findings"][0]["locations"]))
+
+	def test_LocationRefused(self) -> None:
+		"""A malformed location is refused, showing the form of a location."""
+		stderr = self.Fails("add-finding", "--repo=VM", "--title=Bug", "--location=a.py:0")
+		self.assertIn("'a.py:0' is not a code location.", stderr)
+		self.assertIn("path:12-30@3f2a9c1 (commit)", stderr)
+
 	def test_UsageError(self) -> None:
 		"""A missing required option is a usage error with exit code 2."""
 		self.Fails("add-todo", "--repo=VM", expected=2)

@@ -57,6 +57,9 @@ REPOSITORY_NAME_PATTERN = re_compile(r"[A-Za-z0-9._-]+")
 _ID_PATTERN = re_compile(r"(?P<prefix>[A-Z]{1,6})(?:-(?P<tag>Q))?(?P<number>[1-9][0-9]*)")
 """An item ID: prefix, an optional sequence tag, and a number without leading zeros."""
 
+_LOCATION_PATTERN = re_compile(r"(?P<path>[^:@\s][^:@]*)(?::(?P<first>[1-9][0-9]*)(?:-(?P<last>[1-9][0-9]*))?)?(?:@(?P<commit>[0-9a-f]{7,40}))?")
+"""A code location: path, optional line or line range, optional commit."""
+
 _WORD_BOUNDARY_PATTERN = re_compile(r"(?<=[a-z])(?=[A-Z])")
 """Position between a lower-case and an upper-case letter of a class name."""
 
@@ -500,6 +503,132 @@ class ItemId(metaclass=ExtendedType, slots=True):
 		:returns: E.g. ``ItemId('VM-Q15')``.
 		"""
 		return f"ItemId('{self}')"
+
+
+@export
+class Location(metaclass=ExtendedType, slots=True):
+	"""
+	A code location: a path relative to the repository root, optionally a line or line range, and optionally the commit
+	the lines refer to.
+
+	Written as ``path[:line[-line]][@commit]``, e.g. ``pyVHDLModel/__init__.py:1840-1875@3f2a9c1d0e4b``. Lines move
+	when code is merged; the commit tells which version of the file the lines belong to.
+	"""
+
+	_path:      str                #: Path relative to the repository root.
+	_firstLine: Nullable[int]      #: First line, or ``None`` for the whole file.
+	_lastLine:  Nullable[int]      #: Last line of a range, or ``None`` for a single line.
+	_commit:    Nullable[str]      #: Commit hash (7 to 40 hex digits), or ``None``.
+
+	def __init__(
+		self,
+		path:      str,
+		firstLine: Nullable[int] = None,
+		lastLine:  Nullable[int] = None,
+		commit:    Nullable[str] = None
+	) -> None:
+		"""
+		Initializes a code location.
+
+		:param path:        Path relative to the repository root.
+		:param firstLine:   Optional, first line.
+		:param lastLine:    Optional, last line of a range.
+		:param commit:      Optional, commit hash the lines refer to.
+		:raises ValueError: If parameter 'path' is None.
+		:raises TypeError:  If parameter 'path' is not of type :class:`str`.
+		:raises ValueError: If parameter 'path' is empty.
+		:raises ValueError: If parameter 'lastLine' is given without 'firstLine', or is before it.
+		"""
+		if path is None:
+			raise ValueError("Parameter 'path' is None.")
+		elif not isinstance(path, str):
+			ex = TypeError("Parameter 'path' is not of type 'str'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(path)}'.")
+			raise ex
+		elif path == "":
+			raise ValueError("Parameter 'path' is empty.")
+
+		if lastLine is not None and (firstLine is None or lastLine < firstLine):
+			ex = ValueError("Parameter 'lastLine' is not after 'firstLine'.")
+			ex.add_note(f"Got lines '{firstLine}' and '{lastLine}'.")
+			raise ex
+
+		self._path =      path
+		self._firstLine = firstLine
+		self._lastLine =  lastLine
+		self._commit =    commit
+
+	@classmethod
+	def Parse(cls, value: str) -> Self:
+		"""
+		Parse a code location.
+
+		:param value:              The location as written, e.g. ``src/uart.py:12-30@3f2a9c1``.
+		:returns:                  The location.
+		:raises InvalidValueError: If the value isn't a location. |br|
+		                           The note shows the form of a location.
+		"""
+		if not isinstance(value, str) or (match := _LOCATION_PATTERN.fullmatch(value)) is None:
+			ex = InvalidValueError(f"'{value}' is not a code location.")
+			ex.add_note("A location reads like path, path:12, path:12-30 or path:12-30@3f2a9c1 (commit).")
+			raise ex
+		elif match["last"] is not None and int(match["last"]) < int(match["first"]):
+			ex = InvalidValueError(f"'{value}' is not a code location.")
+			ex.add_note("The last line of a range comes after the first one.")
+			raise ex
+
+		return cls(
+			match["path"],
+			None if match["first"] is None else int(match["first"]),
+			None if match["last"] is None else int(match["last"]),
+			match["commit"]
+		)
+
+	@readonly
+	def Path(self) -> str:
+		"""
+		Read-only property to access the path (:attr:`_path`).
+
+		:returns: The path relative to the repository root.
+		"""
+		return self._path
+
+	@readonly
+	def Commit(self) -> Nullable[str]:
+		"""
+		Read-only property to access the commit hash (:attr:`_commit`).
+
+		:returns: The commit hash, or ``None``.
+		"""
+		return self._commit
+
+	def WithCommit(self, commit: str) -> "Location":
+		"""
+		Return this location pinned to a commit.
+
+		:param commit: The commit hash.
+		:returns:      A new location.
+		"""
+		return Location(self._path, self._firstLine, self._lastLine, commit)
+
+	def WithoutCommit(self) -> "Location":
+		"""
+		Return this location without a commit.
+
+		:returns: A new location.
+		"""
+		return Location(self._path, self._firstLine, self._lastLine)
+
+	def __str__(self) -> str:
+		"""
+		Return the location as written.
+
+		:returns: ``path[:line[-line]][@commit]``.
+		"""
+		lines = "" if self._firstLine is None else f":{self._firstLine}" + ("" if self._lastLine is None else f"-{self._lastLine}")
+		commit = "" if self._commit is None else f"@{self._commit}"
+
+		return f"{self._path}{lines}{commit}"
 
 
 @export

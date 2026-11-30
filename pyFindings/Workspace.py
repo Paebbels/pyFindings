@@ -50,7 +50,7 @@ from pyFindings.Database   import ARCHIVE_SUFFIX, DATABASE_SUFFIX, INDEX_FILE_NA
 from pyFindings.Git        import GitWorkingCopy
 from pyFindings.Item       import ITEM_CLASSES, EstimatedItem, IdRewriter, Item, Pipeline, Question, WorkItem
 from pyFindings.Lock       import FileLock, FileLockError
-from pyFindings.Model      import PREFIX_PATTERN, REPOSITORY_NAME_PATTERN, Counter, Effort, ItemId, Kind, NextAction, \
+from pyFindings.Model      import PREFIX_PATTERN, REPOSITORY_NAME_PATTERN, Counter, Effort, ItemId, Kind, Location, NextAction, \
                                   PipelineResult, Priority, Status, Timestamp
 from pyFindings.Validation import Validator
 
@@ -646,6 +646,22 @@ class Workspace(metaclass=ExtendedType, slots=True):
 
 	# --- items ---------------------------------------------------------------------------------------------------------
 
+	def _PinLocations(self, prefix: str, locations: Iterable[str]) -> list[str]:
+		"""
+		Pin code locations without a commit to the commit checked out in the repository's working copy.
+
+		:param prefix:    The repository's prefix.
+		:param locations: The locations.
+		:returns:         The locations; unchanged if the working copy isn't known or its commit can't be read.
+		"""
+		parsed = [Location.Parse(location) for location in locations]
+		commit = None
+		if (repository := self.Index.GetByPrefix(prefix)) is not None and (workingCopy := repository.WorkingCopy) is not None:
+			if (workingCopy / ".git").is_dir():
+				commit = GitWorkingCopy(workingCopy).HeadCommit
+
+		return [str(location if location.Commit is not None or commit is None else location.WithCommit(commit)) for location in parsed]
+
 	def AddItem(
 		self,
 		database:     Database,
@@ -673,7 +689,8 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:param priority:           Optional, priority. Default: ``medium``.
 		:param labels:             Optional, labels.
 		:param description:        Optional, Markdown description.
-		:param locations:          Optional, code locations ``path[:line[-line]]``.
+		:param locations:          Optional, code locations ``path[:line[-line]][@commit]``. A location without a commit
+		                           is pinned to the commit checked out in the repository's working copy, if it is known.
 		:param relatedIds:         Optional, related items, also of other repositories; back-references are added.
 		:param issues:             Optional, related issues.
 		:param pullRequests:       Optional, related pull requests.
@@ -707,8 +724,9 @@ class Workspace(metaclass=ExtendedType, slots=True):
 			raise InvalidValueError(f"A {kind} has no proposals; only questions have.")
 
 		relatedIdList = [] if relatedIds is None else list(dict.fromkeys(relatedIds))
+		locationList = [] if locations is None else self._PinLocations(database.Prefix, locations)
 		item = ITEM_CLASSES[kind](
-			database.AllocateId(kind), title, status, priority, labels, description, locations, relatedIdList, issues,
+			database.AllocateId(kind), title, status, priority, labels, description, locationList, relatedIdList, issues,
 			pullRequests, self._author if author is None else author
 		)
 		if isinstance(item, Question):
@@ -747,8 +765,10 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:param status:             Optional, new status of the item's kind.
 		:param answer:             Optional, new answer (questions only).
 		:param effort:             Optional, new effort estimate (findings, todos and rollouts).
-		:param add:                Optional, values to add, by list key (:data:`LIST_KEYS`).
-		:param remove:             Optional, values to remove, by list key.
+		:param add:                Optional, values to add, by list key (:data:`LIST_KEYS`). Locations are pinned to a
+		                           commit like in :meth:`AddItem`.
+		:param remove:             Optional, values to remove, by list key. A location without a commit removes the
+		                           location with any commit.
 		:returns:                  The item.
 		:raises ItemError:         If the item doesn't exist, an answer is given for another kind than a question, or an
 		                           effort for a question.
@@ -787,11 +807,17 @@ class Workspace(metaclass=ExtendedType, slots=True):
 				keyError.add_note(f"Known keys: {', '.join(LIST_KEYS)}.")
 				raise keyError
 
+			added =   add.get(key, [])
+			removed = remove.get(key, [])
+			if key == "locations":
+				added =   self._PinLocations(itemId.Prefix, added)
+				removed = [*removed, *(str(Location.Parse(value).WithoutCommit()) for value in removed)]
+
 			values = [str(value) for value in item.YAMLNode.get(key) or ()]
-			for value in add.get(key, ()):
+			for value in added:
 				if value not in values:
 					values.append(value)
-			values = [value for value in values if value not in remove.get(key, ())]
+			values = [value for value in values if value not in removed and value.partition("@")[0] not in removed]
 			if key == "labels":
 				item.Labels = values
 			elif key == "locations":

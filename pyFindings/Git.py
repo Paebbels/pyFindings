@@ -126,3 +126,31 @@ class GitWorkingCopy(metaclass=ExtendedType, slots=True):
 				return line.partition("=")[2].strip()
 
 		return None
+
+	@readonly
+	def HeadCommit(self) -> Nullable[str]:
+		"""
+		Read-only property returning the commit checked out in the working copy, from ``.git/HEAD``.
+
+		A branch is resolved through ``.git/refs/heads`` or ``.git/packed-refs``.
+
+		:returns: The first 12 hex digits of the commit hash, or ``None`` if it can't be read.
+		"""
+		gitDirectory = self._directory / ".git"
+		try:
+			head = (gitDirectory / "HEAD").read_text(encoding="utf-8").strip()
+			if not head.startswith("ref: "):
+				return head[:12]
+
+			reference = head[5:]
+			if (referenceFile := gitDirectory / reference).is_file():
+				return referenceFile.read_text(encoding="utf-8").strip()[:12]
+
+			for line in (gitDirectory / "packed-refs").read_text(encoding="utf-8").splitlines():
+				commit, _, name = line.partition(" ")
+				if name == reference:
+					return commit[:12]
+		except OSError:
+			return None
+
+		return None

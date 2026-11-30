@@ -185,7 +185,7 @@ def ItemOptions(func: Handler) -> Handler:
 		LongValuedFlag("--effort", dest="effort", metaName="|".join(Effort), optional=True, help="Estimated effort: up to 1 hour, half a day, 2 days, a week, more (not for questions)."),
 		LongValuedFlag("--status", dest="status", metaName="STATUS", optional=True, help="Initial status (default: open)."),
 		LongValuedFlagList("--label", dest="labels", metaName="LABEL", help="Label declared in repositories.yaml (see 'findings labels'); repeat for more."),
-		LongValuedFlagList("--location", dest="locations", metaName="PATH[:LINE]", help="Code location; repeat for more."),
+		LongValuedFlagList("--location", dest="locations", metaName="PATH[:LINE[-LINE]][@COMMIT]", help="Code location; without a commit, the repository's checked-out commit is added; repeat for more."),
 		LongValuedFlagList("--related-id", dest="related_ids", metaName="ID", help="Related item, also of another repository; repeat for more."),
 		LongValuedFlagList("--issue", dest="issues", metaName="REF", help="Related issue ('#12', 'owner/repo#12' or URL); repeat for more."),
 		LongValuedFlagList("--pr", dest="pull_requests", metaName="REF", help="Related pull request; repeat for more."),
@@ -950,8 +950,8 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 	@LongValuedFlag("--status", dest="status", metaName="STATUS", optional=True, help="New status.")
 	@LongValuedFlagList("--add-label", dest="add_labels", metaName="LABEL", help="Add a label.")
 	@LongValuedFlagList("--remove-label", dest="remove_labels", metaName="LABEL", help="Remove a label.")
-	@LongValuedFlagList("--add-location", dest="add_locations", metaName="PATH[:LINE]", help="Add a code location.")
-	@LongValuedFlagList("--remove-location", dest="remove_locations", metaName="PATH[:LINE]", help="Remove a code location.")
+	@LongValuedFlagList("--add-location", dest="add_locations", metaName="PATH[:LINE[-LINE]][@COMMIT]", help="Add a code location; pinned to the checked-out commit.")
+	@LongValuedFlagList("--remove-location", dest="remove_locations", metaName="PATH[:LINE[-LINE]][@COMMIT]", help="Remove a code location; without a commit, with any commit.")
 	@LongValuedFlagList("--add-related-id", dest="add_related_ids", metaName="ID", help="Relate to an item (both ways).")
 	@LongValuedFlagList("--remove-related-id", dest="remove_related_ids", metaName="ID", help="Remove a relation (both ways).")
 	@LongValuedFlagList("--add-issue", dest="add_issues", metaName="REF", help="Add an issue reference.")

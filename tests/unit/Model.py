@@ -32,7 +32,7 @@
 from pyTooling.Testing import Testcase
 
 from pyFindings        import InvalidValueError
-from pyFindings.Model  import Counter, FindingStatus, ItemId, Kind, Priority, QuestionStatus, TodoStatus
+from pyFindings.Model  import Counter, FindingStatus, ItemId, Kind, Location, Priority, QuestionStatus, TodoStatus
 
 
 class Ids(Testcase):
@@ -109,3 +109,26 @@ class Vocabulary(Testcase):
 		"""``close`` sets a kind-specific status."""
 		self.assertIs(TodoStatus.Done, Kind.Todo.CloseStatus)
 		self.assertIs(Counter.Question, Kind.Question.Counter)
+
+
+class Locations(Testcase):
+	"""Parsing and writing of :class:`~pyFindings.Model.Location`."""
+
+	def test_RoundTrip(self) -> None:
+		"""Every form of a location is written back unchanged."""
+		for value in ("a.py", "src/a.py:12", "src/a.py:12-30", "src/a.py:12-30@3f2a9c1", "a.py@0123456789abcdef0123456789abcdef01234567"):
+			with self.subTest(value=value):
+				self.assertEqual(value, str(Location.Parse(value)))
+
+	def test_Invalid(self) -> None:
+		"""Line 0, a reversed range, a short or upper-case hash and an empty path aren't locations."""
+		for value in ("a.py:0", "a.py:30-12", "a.py@123456", "a.py@ABCDEF0", ":12", ""):
+			with self.subTest(value=value):
+				with self.assertRaises(InvalidValueError):
+					Location.Parse(value)
+
+	def test_Commit(self) -> None:
+		"""A location is pinned to a commit and unpinned again."""
+		location = Location.Parse("a.py:12").WithCommit("3f2a9c1")
+		self.assertEqual("a.py:12@3f2a9c1", str(location))
+		self.assertEqual("a.py:12", str(location.WithoutCommit()))

@@ -131,6 +131,17 @@
 				"urgent"
 			]
 		},
+		"effort": {
+			"type": "string",
+			"enum": [
+				"xs",
+				"s",
+				"m",
+				"l",
+				"xl"
+			],
+			"description": "Estimated effort: up to an hour, half a day, two days, a week, or more."
+		},
 		"stringList": {
 			"type": "array",
 			"items": {
@@ -273,6 +284,9 @@
 				"id": {
 					"$ref": "#/$defs/itemId"
 				},
+				"effort": {
+					"$ref": "#/$defs/effort"
+				},
 				"status": {
 					"enum": [
 						"open",
@@ -302,6 +316,9 @@
 			"properties": {
 				"id": {
 					"$ref": "#/$defs/itemId"
+				},
+				"effort": {
+					"$ref": "#/$defs/effort"
 				},
 				"status": {
 					"enum": [

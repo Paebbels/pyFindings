@@ -85,7 +85,9 @@ class Vocabulary(StringEnum):
 		try:
 			return super().Parse(value)
 		except ValueError as cause:
-			ex = InvalidValueError(f"'{value}' is not a {cls.Description()}.")
+			description = cls.Description()
+			article = "an" if description[0] in "aeiou" else "a"
+			ex = InvalidValueError(f"'{value}' is not {article} {description}.")
 			ex.add_note(f"Allowed values: {', '.join(cls)}.")
 			raise ex from cause
 
@@ -283,6 +285,21 @@ class Priority(Vocabulary):
 
 _PRIORITY_RANKS: dict[Priority, int] = {priority: rank for rank, priority in enumerate(Priority, start=1)}
 """Rank per priority."""
+
+
+@export
+class Effort(Vocabulary):
+	"""
+	Estimated effort of a finding's fix, a todo or a rollout, as a T-shirt size.
+
+	A size is a rough class, not a promise: it tells which items fit into the time at hand.
+	"""
+
+	ExtraSmall = "xs"  #: Up to an hour.
+	Small =      "s"   #: Up to half a day.
+	Medium =     "m"   #: Up to two days.
+	Large =      "l"   #: Up to a week.
+	ExtraLarge = "xl"  #: More than a week; consider splitting it.
 
 
 @export

@@ -66,7 +66,7 @@ from pyFindings.Database                      import Archive, Database, Reposito
 from pyFindings.Formatting                    import OutputFormat, TextTable
 from pyFindings.Git                           import GitWorkingCopy
 from pyFindings.Item                          import Item, Question, WorkItem
-from pyFindings.Model                         import FindingStatus, ItemId, Kind, NextAction, PipelineResult, \
+from pyFindings.Model                         import Effort, FindingStatus, ItemId, Kind, NextAction, PipelineResult, \
                                                      Priority, QuestionStatus, Status, Timestamp, TodoStatus
 from pyFindings.Workspace                     import Workspace
 
@@ -182,6 +182,7 @@ def ItemOptions(func: Handler) -> Handler:
 		LongValuedFlag("--title", dest="title", metaName="TEXT", help="One-line title."),
 		TextOptions("description", "Description"),
 		LongValuedFlag("--priority", dest="priority", metaName="|".join(Priority), optional=True, help="Priority (default: medium)."),
+		LongValuedFlag("--effort", dest="effort", metaName="|".join(Effort), optional=True, help="Estimated effort: up to 1 hour, half a day, 2 days, a week, more (not for questions)."),
 		LongValuedFlag("--status", dest="status", metaName="STATUS", optional=True, help="Initial status (default: open)."),
 		LongValuedFlagList("--label", dest="labels", metaName="LABEL", help="Label; repeat for more."),
 		LongValuedFlagList("--location", dest="locations", metaName="PATH[:LINE]", help="Code location; repeat for more."),
@@ -613,6 +614,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 			pullRequests=args.pull_requests,
 			proposals=proposals,
 			author=args.by,
+			effort=Effort.Parse(args.effort),
 		))
 		self.WriteResult(str(item.Id))
 
@@ -899,6 +901,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 	@TextOptions("description", "New description; empty removes it")
 	@TextOptions("answer", "New answer (questions)")
 	@LongValuedFlag("--priority", dest="priority", metaName="PRIORITY", optional=True, help="New priority.")
+	@LongValuedFlag("--effort", dest="effort", metaName="|".join(Effort), optional=True, help="New effort estimate.")
 	@LongValuedFlag("--status", dest="status", metaName="STATUS", optional=True, help="New status.")
 	@LongValuedFlagList("--add-label", dest="add_labels", metaName="LABEL", help="Add a label.")
 	@LongValuedFlagList("--remove-label", dest="remove_labels", metaName="LABEL", help="Remove a label.")
@@ -930,7 +933,8 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 		workspace.Change(lambda: workspace.Update(
 			itemId, title=args.title, description=description, priority=priority,
-			status=self._Status(workspace.Locate(itemId).KIND, args.status), answer=answer, add=add, remove=remove,
+			status=self._Status(workspace.Locate(itemId).KIND, args.status), answer=answer, effort=Effort.Parse(args.effort),
+			add=add, remove=remove,
 		))
 		self.WriteResult(str(itemId))
 

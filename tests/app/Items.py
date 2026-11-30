@@ -92,6 +92,17 @@ class Create(FindingsTestcase):
 		self.assertIn("Title has more than one line.", stderr)
 		self.assertIn("Got 2 lines", stderr)
 
+	def test_Effort(self) -> None:
+		"""Findings and todos take an effort estimate, questions don't; ``promote`` copies it."""
+		self.Ok("add-finding", "--repo=VM", "--title=Bug", "--effort=s")
+		self.assertEqual("s", self.Data("pyVHDLModel")["findings"][0]["effort"])
+		self.Ok("promote", "VM1")
+		self.assertEqual("s", self.Data("pyVHDLModel")["todos"][0]["effort"])
+		self.Ok("update", "VM2", "--effort=xl")
+		self.assertEqual("xl", self.Data("pyVHDLModel")["todos"][0]["effort"])
+		self.assertIn("A question has no effort estimate.", self.Fails("add-question", "--repo=VM", "--title=Why?", "--effort=m"))
+		self.assertIn("'huge' is not an effort.", self.Fails("update", "VM2", "--effort=huge"))
+
 	def test_UsageError(self) -> None:
 		"""A missing required option is a usage error with exit code 2."""
 		self.Fails("add-todo", "--repo=VM", expected=2)

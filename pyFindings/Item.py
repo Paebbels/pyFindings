@@ -51,8 +51,8 @@ from pyTooling.Decorators     import export, readonly
 from pyTooling.MetaClasses    import ExtendedType
 
 from pyFindings               import InvalidValueError, ItemError
-from pyFindings.Model         import ItemId, Kind, NextAction, PipelineResult, Priority, QuestionStatus, Status, \
-                                     Timestamp
+from pyFindings.Model         import Effort, ItemId, Kind, NextAction, PipelineResult, Priority, QuestionStatus, \
+                                     Status, Timestamp
 
 if TYPE_CHECKING:
 	from pyFindings.Database    import YAMLFile
@@ -546,7 +546,7 @@ class Item(TitledNode):
 	KIND: ClassVar[Kind]  #: The kind of the item, set by each derived class.
 
 	_KEY_ORDER: ClassVar[tuple[str, ...]] = (
-		"id", "title", "status", "priority", "labels", "description",
+		"id", "title", "status", "priority", "effort", "labels", "description",
 		"proposals", "recommended", "recommendation", "chosen", "answer", "answered-at", "answered-by",
 		"locations", "pipelines", "related-ids", "related-issues", "related-pullrequests",
 		"created-at", "created-by", "last-updated-at", "last-asked-at", "ask-count",
@@ -959,7 +959,46 @@ class Item(TitledNode):
 
 
 @export
-class WorkItem(Item):
+class EstimatedItem(Item):
+	"""
+	Base-class of the items with an effort estimate: findings, todos and rollouts.
+	"""
+
+	@property
+	def Effort(self) -> Nullable[Effort]:
+		"""
+		Property to access the estimated effort. Assigning ``None`` removes it.
+
+		:returns: The effort, or ``None`` if it wasn't estimated.
+		"""
+		value = self._GetString("effort")
+
+		return None if value is None else Effort(value)
+
+	@Effort.setter
+	def Effort(self, value: Nullable[Effort]) -> None:
+		if value is not None and not isinstance(value, Effort):
+			ex = TypeError("Parameter 'effort' is not of type 'Effort'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(value)}'.")
+			raise ex
+
+		self._Set("effort", None if value is None else value.value)
+
+	def _MarkdownFacts(self) -> list[str]:
+		"""
+		Return the facts shown below the heading, including the effort.
+
+		:returns: The facts.
+		"""
+		facts = super()._MarkdownFacts()
+		if (effort := self.Effort) is not None:
+			facts.insert(2, f"effort {effort}")
+
+		return facts
+
+
+@export
+class WorkItem(EstimatedItem):
 	"""
 	Base-class of findings and todos: items somebody works on, with the CI runs investigated for them.
 	"""

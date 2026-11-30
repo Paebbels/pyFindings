@@ -48,9 +48,9 @@ from pyFindings            import DataDirectoryError, InvalidValueError, ItemErr
 from pyFindings.Database   import ARCHIVE_SUFFIX, DATABASE_SUFFIX, INDEX_FILE_NAME, Archive, Database, Repository, \
                                   RepositoryIndex, YAMLFile
 from pyFindings.Git        import GitWorkingCopy
-from pyFindings.Item       import ITEM_CLASSES, IdRewriter, Item, Pipeline, Question, WorkItem
+from pyFindings.Item       import ITEM_CLASSES, EstimatedItem, IdRewriter, Item, Pipeline, Question, WorkItem
 from pyFindings.Lock       import FileLock, FileLockError
-from pyFindings.Model      import PREFIX_PATTERN, REPOSITORY_NAME_PATTERN, Counter, ItemId, Kind, NextAction, \
+from pyFindings.Model      import PREFIX_PATTERN, REPOSITORY_NAME_PATTERN, Counter, Effort, ItemId, Kind, NextAction, \
                                   PipelineResult, Priority, Status, Timestamp
 from pyFindings.Validation import Validator
 
@@ -641,6 +641,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		pullRequests: Nullable[Iterable[str]] = None,
 		proposals:    Nullable[Iterable[str]] = None,
 		author:       Nullable[str] = None,
+		effort:       Nullable[Effort] = None,
 	) -> Item:
 		"""
 		Create a finding, todo or question.
@@ -658,12 +659,14 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:param pullRequests:       Optional, related pull requests.
 		:param proposals:          Optional, titles of proposals (questions only); labelled A, B, C ...
 		:param author:             Optional, ``created-by``. Default: the workspace's :attr:`Author`.
+		:param effort:             Optional, estimated effort (findings, todos and rollouts).
 		:returns:                  The new item.
 		:raises ValueError:        If parameter 'database' is None.
 		:raises TypeError:         If parameter 'database' is not of type :class:`~pyFindings.Database.Database`.
 		:raises ValueError:        If parameter 'kind' is None.
 		:raises TypeError:         If parameter 'kind' is not of type :class:`~pyFindings.Model.Kind`.
 		:raises InvalidValueError: If proposals are given for a finding or todo.
+		:raises InvalidValueError: If an effort is given for a question.
 		"""
 		if database is None:
 			raise ValueError("Parameter 'database' is None.")
@@ -691,6 +694,11 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		if isinstance(item, Question):
 			for proposal in proposalList:
 				item.AddProposal(proposal)
+		if effort is not None:
+			if not isinstance(item, EstimatedItem):
+				raise InvalidValueError(f"A {kind} has no effort estimate.")
+
+			item.Effort = effort
 
 		database.AddItem(item)
 		self._Relate(item.Id, relatedIdList, add=True)
@@ -705,6 +713,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		priority:    Nullable[Priority] = None,
 		status:      Nullable[Status] = None,
 		answer:      Nullable[str] = None,
+		effort:      Nullable[Effort] = None,
 		add:         Nullable[dict[str, list[str]]] = None,
 		remove:      Nullable[dict[str, list[str]]] = None,
 	) -> Item:
@@ -717,10 +726,12 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:param priority:           Optional, new priority.
 		:param status:             Optional, new status of the item's kind.
 		:param answer:             Optional, new answer (questions only).
+		:param effort:             Optional, new effort estimate (findings, todos and rollouts).
 		:param add:                Optional, values to add, by list key (:data:`LIST_KEYS`).
 		:param remove:             Optional, values to remove, by list key.
 		:returns:                  The item.
-		:raises ItemError:         If the item doesn't exist, or an answer is given for a finding or todo.
+		:raises ItemError:         If the item doesn't exist, an answer is given for another kind than a question, or an
+		                           effort for a question.
 		:raises InvalidValueError: If a value isn't allowed.
 		"""
 		item = self.Locate(itemId)
@@ -742,6 +753,11 @@ class Workspace(metaclass=ExtendedType, slots=True):
 				raise ItemError(f"{itemId} is a {item.KIND}; only questions have an answer.")
 
 			item.Answer = answer
+		if effort is not None:
+			if not isinstance(item, EstimatedItem):
+				raise ItemError(f"{itemId} is a {item.KIND}; it has no effort estimate.")
+
+			item.Effort = effort
 
 		add =    {} if add is None else add
 		remove = {} if remove is None else remove
@@ -813,6 +829,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 			title=finding.Title if title is None else title,
 			priority=finding.Priority if priority is None else priority,
 			labels=finding.Labels,
+			effort=finding.Effort if isinstance(finding, EstimatedItem) else None,
 			description=f"Follow-up of {findingId}.",
 			relatedIds=[findingId],
 		)

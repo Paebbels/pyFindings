@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -24,39 +29,215 @@
 # ==================================================================================================================== #
 #
 """
-Vocabulary of the database: kinds, statuses, priorities, pipeline values, IDs and the key order of items.
+Vocabulary of the database: kinds, statuses, priorities, pipeline values and IDs.
+
+Every value written into a data file or given on the command line is a member of a :class:`Vocabulary`
+enumeration. A member *is* its value - it goes into a file or a message without being unwrapped - and
+:meth:`Vocabulary.Parse` converts user input, reporting the allowed values if it can't.
 """
-from datetime   import datetime, timezone
-from enum       import Enum
-from re         import compile as re_compile
-from typing     import Any, Mapping, NamedTuple
+from datetime              import datetime, timezone
+from re                    import compile as re_compile
+from typing                import Any, ClassVar, Optional as Nullable, Self
 
-from pyTooling.Decorators import export
+from pyTooling.Common      import StringEnum, getFullyQualifiedName
+from pyTooling.Decorators  import export, readonly
+from pyTooling.MetaClasses import ExtendedType
 
-from pyFindings import FindingsError
+from pyFindings            import InvalidValueError
+
+
+__all__ = ["PREFIX_PATTERN", "REPOSITORY_NAME_PATTERN"]
+
+PREFIX_PATTERN = re_compile(r"[A-Z]{1,6}")
+"""A repository prefix: 1 to 6 upper-case letters."""
+
+REPOSITORY_NAME_PATTERN = re_compile(r"[A-Za-z0-9._-]+")
+"""A repository name; it becomes part of file names."""
+
+_ID_PATTERN = re_compile(r"(?P<prefix>[A-Z]{1,6})(?:-(?P<tag>Q))?(?P<number>[1-9][0-9]*)")
+"""An item ID: prefix, an optional sequence tag, and a number without leading zeros."""
+
+_WORD_BOUNDARY_PATTERN = re_compile(r"(?<=[a-z])(?=[A-Z])")
+"""Position between a lower-case and an upper-case letter of a class name."""
 
 
 @export
-class Kind(Enum):
-	"""Kind of an item. Findings and todos share one number sequence, questions have their own."""
+class Vocabulary(StringEnum):
+	"""
+	Base-class of the enumerations whose values appear in data files and on the command line.
 
-	Finding =  "finding"
-	Todo =     "todo"
-	Question = "question"
+	:meth:`Parse` reports a value no member carries as :exc:`~pyFindings.InvalidValueError`, so the program shows it as
+	an error listing the allowed values.
+	"""
+
+	@classmethod
+	def Parse(cls, value: Nullable[str]) -> Nullable[Self]:
+		"""
+		Convert a string to the member carrying that value.
+
+		:param value:              The string to convert. ``None`` and the empty string mean *no value was given*.
+		:returns:                  The member carrying that value. If no value was given: ``DEFAULT``, if the
+		                           enumeration declares one, otherwise ``None``.
+		:raises TypeError:         If parameter 'value' is not of type :class:`str`.
+		:raises InvalidValueError: If no member of this enumeration carries that value. |br|
+		                           The note lists the values it accepts.
+		"""
+		try:
+			return super().Parse(value)
+		except ValueError as cause:
+			ex = InvalidValueError(f"'{value}' is not a {cls.Description()}.")
+			ex.add_note(f"Allowed values: {', '.join(cls)}.")
+			raise ex from cause
+
+	@classmethod
+	def Description(cls) -> str:
+		"""
+		Return what a member of this enumeration is, for messages.
+
+		The class name split into lower-case words: ``FindingStatus`` is described as ``finding status``.
+
+		:returns: The description.
+		"""
+		return _WORD_BOUNDARY_PATTERN.sub(" ", cls.__name__).lower()
+
+
+@export
+class Status(Vocabulary):
+	"""
+	Base-class of the status enumerations of the item kinds.
+
+	A status is either open or closed. Closed items are hidden by default, and ``renumber`` archives them.
+	"""
+
+	@property
+	def IsClosed(self) -> bool:
+		"""
+		Property telling whether this status closes an item.
+
+		:returns: ``True`` for ``resolved``, ``wont-fix``, ``invalid``, ``done``, ``cancelled``, ``answered`` and
+		          ``obsolete``.
+		"""
+		return self.value in _CLOSED_STATUSES
+
+
+@export
+class FindingStatus(Status):
+	"""Status of a finding."""
+
+	Open =       "open"         #: Recorded, not yet looked at.
+	Confirmed =  "confirmed"    #: Reproduced or verified.
+	InProgress = "in-progress"  #: Somebody works on it.
+	OnHold =     "on-hold"      #: Parked on purpose.
+	Resolved =   "resolved"     #: Fixed (closed).
+	WontFix =    "wont-fix"     #: Not going to be fixed (closed).
+	Invalid =    "invalid"      #: Not a problem after all (closed).
+
+	DEFAULT =    Open           #: Status of a new finding.
+
+
+@export
+class TodoStatus(Status):
+	"""Status of a todo."""
+
+	Open =       "open"         #: Not started.
+	InProgress = "in-progress"  #: Somebody works on it.
+	Blocked =    "blocked"      #: Waits for something else.
+	OnHold =     "on-hold"      #: Parked on purpose.
+	Done =       "done"         #: Finished (closed).
+	Cancelled =  "cancelled"    #: Not going to be done (closed).
+
+	DEFAULT =    Open           #: Status of a new todo.
+
+
+@export
+class QuestionStatus(Status):
+	"""Status of a question."""
+
+	Open =     "open"      #: Waits for an answer.
+	OnHold =   "on-hold"   #: Not to be asked for now.
+	Answered = "answered"  #: Answered (closed).
+	Obsolete = "obsolete"  #: No longer needs an answer (closed).
+
+	DEFAULT =  Open        #: Status of a new question.
+
+
+_CLOSED_STATUSES = frozenset({
+	FindingStatus.Resolved, FindingStatus.WontFix, FindingStatus.Invalid,
+	TodoStatus.Done, TodoStatus.Cancelled,
+	QuestionStatus.Answered, QuestionStatus.Obsolete,
+})
+"""Values of the statuses closing an item."""
+
+
+@export
+class Counter(Vocabulary):
+	"""
+	The number sequences of a repository, the keys below ``next-number``.
+
+	Findings and todos share one sequence (``VM23``), questions have their own (``VM-Q15``).
+	"""
+
+	Finding =  "finding"   #: Sequence of findings and todos.
+	Question = "question"  #: Sequence of questions.
+
+	@property
+	def Tag(self) -> str:
+		"""
+		Property returning the tag written between prefix and number.
+
+		:returns: ``""`` for findings and todos, ``"-Q"`` for questions.
+		"""
+		return "-Q" if self is Counter.Question else ""
+
+
+@export
+class Kind(Vocabulary):
+	"""Kind of an item."""
+
+	Finding =  "finding"   #: Something observed: a bug, a risk, a smell.
+	Todo =     "todo"      #: Work somebody committed to do.
+	Question = "question"  #: A decision or information needed from a human.
 
 	@property
 	def Section(self) -> str:
 		"""
-		Name of the list holding items of this kind in a database file.
+		Property returning the name of the list holding items of this kind in a database file.
 
 		:returns: ``findings``, ``todos`` or ``questions``.
 		"""
 		return f"{self.value}s"
 
+	@property
+	def StatusType(self) -> type[Status]:
+		"""
+		Property returning the status enumeration of this kind.
+
+		:returns: :class:`FindingStatus`, :class:`TodoStatus` or :class:`QuestionStatus`.
+		"""
+		return _STATUS_TYPES[self]
+
+	@property
+	def CloseStatus(self) -> Status:
+		"""
+		Property returning the status ``close`` sets when no status is given.
+
+		:returns: ``resolved``, ``done`` or ``obsolete``.
+		"""
+		return _CLOSE_STATUSES[self]
+
+	@property
+	def Counter(self) -> Counter:
+		"""
+		Property returning the number sequence of this kind.
+
+		:returns: :attr:`Counter.Question` for questions, else :attr:`Counter.Finding`.
+		"""
+		return Counter.Question if self is Kind.Question else Counter.Finding
+
 	@classmethod
 	def FromSection(cls, section: str) -> "Kind":
 		"""
-		Return the kind stored in a database list.
+		Return the kind stored in a list of a database file.
 
 		:param section: ``findings``, ``todos`` or ``questions``.
 		:returns:       The kind.
@@ -64,69 +245,158 @@ class Kind(Enum):
 		return cls(section[:-1])
 
 
-SECTIONS = tuple(kind.Section for kind in Kind)   #: The three item lists of a database, in file order.
+_STATUS_TYPES: dict[Kind, type[Status]] = {
+	Kind.Finding:  FindingStatus,
+	Kind.Todo:     TodoStatus,
+	Kind.Question: QuestionStatus,
+}
+"""Status enumeration per kind."""
 
-STATUSES: dict[Kind, tuple[str, ...]] = {
-	Kind.Finding:  ("open", "confirmed", "in-progress", "on-hold", "resolved", "wont-fix", "invalid"),
-	Kind.Todo:     ("open", "in-progress", "blocked", "on-hold", "done", "cancelled"),
-	Kind.Question: ("open", "on-hold", "answered", "obsolete"),
-}   #: Allowed statuses per kind.
-
-CLOSED_STATUSES = frozenset({"resolved", "wont-fix", "invalid", "done", "cancelled", "answered", "obsolete"})
-
-CLOSE_STATUS: dict[Kind, str] = {
-	Kind.Finding:  "resolved",
-	Kind.Todo:     "done",
-	Kind.Question: "obsolete",
-}   #: Status set by ``close`` when no status is given.
-
-PRIORITIES = ("low", "medium", "high", "urgent")
-PIPELINE_RESULTS = ("pending", "running", "success", "failure", "cancelled", "skipped", "timed-out")
-NEXT_ACTIONS = ("retry", "fix", "wait-for-release", "none")
-
-PREFIX_PATTERN =          re_compile(r"[A-Z]{1,6}")
-REPOSITORY_NAME_PATTERN = re_compile(r"[A-Za-z0-9._-]+")
-_ITEM_ID_PATTERN =        re_compile(r"(?P<prefix>[A-Z]{1,6})(?P<number>[1-9][0-9]*)")
-_QUESTION_ID_PATTERN =    re_compile(r"(?P<prefix>[A-Z]{1,6})-Q(?P<number>[1-9][0-9]*)")
-
-ITEM_KEYS = (
-	"id", "title", "status", "priority", "labels", "description",
-	"proposals", "recommended", "recommendation", "chosen", "answer", "answered-at", "answered-by",
-	"locations", "pipelines", "related-ids", "related-issues", "related-pullrequests",
-	"created-at", "created-by", "last-updated-at", "last-asked-at", "ask-count",
-)   #: Key order of an item in a database file.
-PROPOSAL_KEYS = ("title", "description", "withdrawn")
-PIPELINE_KEYS = ("url", "result", "next-action", "checked-at", "comment")
-MARKDOWN_KEYS = frozenset({"description", "answer", "recommendation", "comment"})   #: Written as literal blocks.
+_CLOSE_STATUSES: dict[Kind, Status] = {
+	Kind.Finding:  FindingStatus.Resolved,
+	Kind.Todo:     TodoStatus.Done,
+	Kind.Question: QuestionStatus.Obsolete,
+}
+"""Status set by ``close`` when no status is given."""
 
 
 @export
-class ItemId(NamedTuple):
+class Priority(Vocabulary):
+	"""Priority of an item."""
+
+	Low =     "low"     #: Whenever there is time.
+	Medium =  "medium"  #: The normal case.
+	High =    "high"    #: Before the normal work.
+	Urgent =  "urgent"  #: Before anything else.
+
+	DEFAULT = Medium    #: Priority of a new item.
+
+	@property
+	def Rank(self) -> int:
+		"""
+		Property returning the rank of this priority for sorting and comparing.
+
+		:returns: 1 (low) to 4 (urgent).
+		"""
+		return _PRIORITY_RANKS[self]
+
+
+_PRIORITY_RANKS: dict[Priority, int] = {priority: rank for rank, priority in enumerate(Priority, start=1)}
+"""Rank per priority."""
+
+
+@export
+class PipelineResult(Vocabulary):
+	"""Result of an investigated CI run."""
+
+	Pending =   "pending"    #: Queued.
+	Running =   "running"    #: Still running.
+	Success =   "success"    #: Passed.
+	Failure =   "failure"    #: Failed.
+	Cancelled = "cancelled"  #: Cancelled.
+	Skipped =   "skipped"    #: Skipped.
+	TimedOut =  "timed-out"  #: Ran into a timeout.
+
+
+@export
+class NextAction(Vocabulary):
+	"""What to do next about an investigated CI run."""
+
+	Retry =          "retry"             #: Run it again; the failure looks transient.
+	Fix =            "fix"               #: Change code or configuration.
+	WaitForRelease = "wait-for-release"  #: A dependency has to release first.
+	Nothing =        "none"              #: Nothing to do.
+
+
+@export
+class ItemId(metaclass=ExtendedType, slots=True):
 	"""
-	A parsed item ID: ``VM23`` (finding or todo) or ``VM-Q15`` (question).
+	The ID of an item: repository prefix, number sequence and number.
+
+	``VM23`` is a finding or todo of the repository with prefix ``VM``, ``VM-Q15`` a question.
 	"""
 
-	Prefix:     str   #: Repository prefix, 1 to 6 upper-case letters.
-	Number:     int   #: Number within the repository's sequence.
-	IsQuestion: bool  #: ``True`` for a question ID.
+	_prefix:  str      #: Repository prefix, 1 to 6 upper-case letters.
+	_counter: Counter  #: The number sequence.
+	_number:  int      #: Number within the sequence.
+
+	def __init__(self, prefix: str, counter: Counter, number: int) -> None:
+		"""
+		Initializes an ID from its parts.
+
+		:param prefix:      Repository prefix.
+		:param counter:     The number sequence.
+		:param number:      Number within the sequence.
+		:raises ValueError: If parameter 'prefix' is None.
+		:raises TypeError:  If parameter 'prefix' is not of type :class:`str`.
+		:raises ValueError: If parameter 'prefix' is not 1 to 6 upper-case letters.
+		:raises ValueError: If parameter 'counter' is None.
+		:raises TypeError:  If parameter 'counter' is not of type :class:`Counter`.
+		:raises ValueError: If parameter 'number' is None.
+		:raises TypeError:  If parameter 'number' is not of type :class:`int`.
+		:raises ValueError: If parameter 'number' isn't positive.
+		"""
+		if prefix is None:
+			raise ValueError("Parameter 'prefix' is None.")
+		elif not isinstance(prefix, str):
+			ex = TypeError("Parameter 'prefix' is not of type 'str'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(prefix)}'.")
+			raise ex
+		elif PREFIX_PATTERN.fullmatch(prefix) is None:
+			ex = ValueError("Parameter 'prefix' is not 1 to 6 upper-case letters.")
+			ex.add_note(f"Got value '{prefix}'.")
+			raise ex
+
+		if counter is None:
+			raise ValueError("Parameter 'counter' is None.")
+		elif not isinstance(counter, Counter):
+			ex = TypeError("Parameter 'counter' is not of type 'Counter'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(counter)}'.")
+			raise ex
+
+		if number is None:
+			raise ValueError("Parameter 'number' is None.")
+		elif not isinstance(number, int):
+			ex = TypeError("Parameter 'number' is not of type 'int'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(number)}'.")
+			raise ex
+		elif number <= 0:
+			ex = ValueError("Parameter 'number' isn't positive.")
+			ex.add_note(f"Got value '{number}'.")
+			raise ex
+
+		self._prefix =  prefix
+		self._counter = counter
+		self._number =  number
 
 	@classmethod
-	def Parse(cls, value: str) -> "ItemId":
+	def Parse(cls, value: str) -> Self:
 		"""
 		Parse an ID.
 
-		:param value:         The ID as written, e.g. ``VM23`` or ``VM-Q15``.
-		:returns:             The parsed ID.
-		:raises FindingsError: If the value is not an ID.
-		"""
-		if (match := _QUESTION_ID_PATTERN.fullmatch(value)) is not None:
-			return cls(match["prefix"], int(match["number"]), True)
-		if (match := _ITEM_ID_PATTERN.fullmatch(value)) is not None:
-			return cls(match["prefix"], int(match["number"]), False)
+		An ID is the prefix, the sequence's tag and the number: ``VM23`` (finding or todo) or ``VM-Q15`` (question).
 
-		ex = FindingsError(f"Invalid ID '{value}'.")
-		ex.add_note("Expected e.g. VM23 for a finding or todo, or VM-Q15 for a question.")
-		raise ex
+		:param value:              The ID as written.
+		:returns:                  The parsed ID.
+		:raises ValueError:        If parameter 'value' is None.
+		:raises TypeError:         If parameter 'value' is not of type :class:`str`.
+		:raises InvalidValueError: If the value is not an ID. |br|
+		                           The note shows the two forms of an ID.
+		"""
+		if value is None:
+			raise ValueError("Parameter 'value' is None.")
+		elif not isinstance(value, str):
+			ex = TypeError("Parameter 'value' is not of type 'str'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(value)}'.")
+			raise ex
+		elif (match := _ID_PATTERN.fullmatch(value)) is None:
+			ex = InvalidValueError(f"'{value}' is not an ID.")
+			ex.add_note("An ID reads like VM23 (finding or todo) or VM-Q15 (question).")
+			raise ex
+
+		counter = Counter.Question if match["tag"] == "Q" else Counter.Finding
+
+		return cls(match["prefix"], counter, int(match["number"]))
 
 	@classmethod
 	def IsValid(cls, value: str) -> bool:
@@ -136,104 +406,98 @@ class ItemId(NamedTuple):
 		:param value: The string to check.
 		:returns:     ``True``, if the string is an ID.
 		"""
-		return _QUESTION_ID_PATTERN.fullmatch(value) is not None or _ITEM_ID_PATTERN.fullmatch(value) is not None
+		return isinstance(value, str) and _ID_PATTERN.fullmatch(value) is not None
 
-	@classmethod
-	def Format(cls, prefix: str, number: int, isQuestion: bool) -> str:
+	@readonly
+	def Prefix(self) -> str:
 		"""
-		Format an ID from its parts.
+		Read-only property to access the repository prefix (:attr:`_prefix`).
 
-		:param prefix:     Repository prefix.
-		:param number:     Number within the sequence.
-		:param isQuestion: ``True`` for a question ID.
-		:returns:          The ID as written.
+		:returns: The prefix.
 		"""
-		return f"{prefix}-Q{number}" if isQuestion else f"{prefix}{number}"
+		return self._prefix
 
-	@property
-	def CounterKey(self) -> str:
+	@readonly
+	def Counter(self) -> Counter:
 		"""
-		Key of this ID's counter below ``next-number``.
+		Read-only property to access the number sequence (:attr:`_counter`).
 
-		:returns: ``question`` for questions, ``finding`` for findings and todos.
+		:returns: The number sequence.
 		"""
-		return "question" if self.IsQuestion else "finding"
+		return self._counter
 
-	@property
-	def SortKey(self) -> tuple[str, bool, int]:
+	@readonly
+	def Number(self) -> int:
 		"""
-		Sort key: by prefix, findings/todos before questions, then by number.
+		Read-only property to access the number within the sequence (:attr:`_number`).
+
+		:returns: The number.
+		"""
+		return self._number
+
+	@readonly
+	def SortKey(self) -> tuple[str, int, int]:
+		"""
+		Read-only property returning the sort key: by prefix, findings and todos before questions, then by number.
 
 		:returns: The sort key.
 		"""
-		return self.Prefix, self.IsQuestion, self.Number
+		return self._prefix, list(Counter).index(self._counter), self._number
+
+	def __eq__(self, other: Any) -> bool:
+		"""
+		Compare two IDs.
+
+		:param other:      The second operand.
+		:returns:          ``True``, if both IDs are equal.
+		:raises TypeError: If the second operand is not of type :class:`ItemId`.
+		"""
+		if not isinstance(other, ItemId):
+			ex = TypeError("Second operand is not supported by == operator.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(other)}'.")
+			ex.add_note("Supported types for second operand: ItemId")
+			raise ex
+
+		return self.SortKey == other.SortKey
+
+	def __hash__(self) -> int:
+		"""
+		Return a hash, so IDs can be used in sets and as dictionary keys.
+
+		:returns: The hash of the ID's string.
+		"""
+		return hash(str(self))
 
 	def __str__(self) -> str:
-		return self.Format(self.Prefix, self.Number, self.IsQuestion)
+		"""
+		Return the ID as written.
+
+		:returns: E.g. ``VM23`` or ``VM-Q15``.
+		"""
+		return f"{self._prefix}{self._counter.Tag}{self._number}"
+
+	def __repr__(self) -> str:
+		"""
+		Return a representation for debugging.
+
+		:returns: E.g. ``ItemId('VM-Q15')``.
+		"""
+		return f"ItemId('{self}')"
 
 
 @export
-def UtcNow() -> str:
+class Timestamp(metaclass=ExtendedType, slots=True):
 	"""
-	Return the current time as written into the files.
-
-	:returns: UTC timestamp, e.g. ``2026-11-30T14:03:00Z``.
+	The timestamps written into the data files: UTC, to the second, like ``2026-11-30T14:03:00Z``.
 	"""
-	return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+	FORMAT: ClassVar[str] = "%Y-%m-%dT%H:%M:%SZ"  #: :meth:`~datetime.datetime.strftime` format of a timestamp.
 
-@export
-def IsClosed(item: Mapping[str, Any]) -> bool:
-	"""
-	Check whether an item is closed.
+	@classmethod
+	def Now(cls) -> str:
+		"""
+		Return the current time as written into the files.
 
-	:param item: The item.
-	:returns:    ``True``, if its status is a closed status (e.g. ``resolved``, ``done``, ``answered``).
-	"""
-	return item.get("status") in CLOSED_STATUSES
-
-
-@export
-def PriorityRank(priority: str) -> int:
-	"""
-	Return the rank of a priority for sorting.
-
-	:param priority: ``low``, ``medium``, ``high`` or ``urgent``.
-	:returns:        1 to 4, or 0 for an unknown value.
-	"""
-	try:
-		return PRIORITIES.index(priority) + 1
-	except ValueError:
-		return 0
-
-
-@export
-def CheckChoice(name: str, value: str, choices: tuple[str, ...]) -> str:
-	"""
-	Check a value against its allowed values.
-
-	:param name:           Name of the value for the error message, e.g. ``priority``.
-	:param value:          The value.
-	:param choices:        The allowed values.
-	:returns:              The value.
-	:raises FindingsError: If the value is not allowed.
-	"""
-	if value not in choices:
-		ex = FindingsError(f"Invalid {name} '{value}'.")
-		ex.add_note(f"Expected one of: {', '.join(choices)}.")
-		raise ex
-	return value
-
-
-@export
-def CheckTitle(title: str) -> str:
-	"""
-	Check a title: one non-empty line of at most 200 characters.
-
-	:param title:          The title.
-	:returns:              The title.
-	:raises FindingsError: If the title is empty, has more than one line or is too long.
-	"""
-	if title is None or title.strip() == "" or "\n" in title or len(title) > 200:
-		raise FindingsError("A title must be one non-empty line of at most 200 characters.")
-	return title
+		:returns: The UTC timestamp.
+		"""
+		return datetime.now(timezone.utc).strftime(cls.FORMAT)

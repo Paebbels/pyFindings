@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -44,10 +49,64 @@ __project_url__ =       "https://github.com/Paebbels/pyFindings"
 __documentation_url__ = "https://Paebbels.github.io/pyFindings"
 __issue_tracker_url__ = "https://GitHub.com/Paebbels/pyFindings/issues"
 
-class FindingsError(Exception):
-	"""
-	Base-exception of this package.
 
-	The message is shown to the user as ``findings: error: <message>``; notes added with :meth:`add_note` follow on
-	separate lines.
+from pyTooling.Decorators import export
+from pyTooling.Exceptions import ExceptionBase
+
+
+@export
+class FindingsException(ExceptionBase):
+	"""
+	Base-exception of all exceptions raised by pyFindings.
+
+	The program reports such an exception as an error: the message, then each note added with :meth:`add_note` on a
+	line of its own. A note says what was given or how to fix the problem.
+	"""
+
+
+@export
+class DataDirectoryError(FindingsException):
+	"""
+	The exception is raised if the data directory or one of its files can't be found, read, locked or written.
+	"""
+
+
+@export
+class FileFormatError(FindingsException):
+	"""
+	The exception is raised if a data file isn't YAML, has no mapping at its root, or states an unknown structure
+	version.
+	"""
+
+
+@export
+class RepositoryError(FindingsException):
+	"""
+	The exception is raised if a repository or prefix is unknown, or can't be registered.
+	"""
+
+
+@export
+class ItemError(FindingsException):
+	"""
+	The exception is raised if an item, proposal or pipeline doesn't exist, or an operation doesn't apply to it.
+	"""
+
+
+@export
+class InvalidValueError(FindingsException, ValueError):
+	"""
+	The exception is raised if a value given by a user - a title, a status, a priority - is not allowed.
+
+	It is a :exc:`ValueError` too, because it reports a wrong value; deriving from :exc:`FindingsException` lets the
+	program report it as an error instead of a crash.
+	"""
+
+
+@export
+class ValidationError(FindingsException):
+	"""
+	The exception is raised if a change would make a data file invalid. Nothing is written then.
+
+	Each problem found is attached as a note.
 	"""

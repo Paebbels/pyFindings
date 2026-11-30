@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -33,6 +38,7 @@ class Pipelines(FindingsTestcase):
 	"""``add-pipeline``, ``update-pipeline``, ``remove-pipeline`` and ``pipelines``."""
 
 	def setUp(self) -> None:
+		"""Register the test repositories, create a todo and a question, and record a failed run for the todo."""
 		super().setUp()
 		self.InitRepositories()
 		self.Ok("add-todo", "--repo=VM", "--title=Fix CI")
@@ -40,11 +46,13 @@ class Pipelines(FindingsTestcase):
 		self.Ok("add-pipeline", "VM1", f"--url={URL}", "--result=failure", "--next-action=retry", "--comment=No runner.")
 
 	def test_Added(self) -> None:
+		"""The run is written with result, next action, comment and ``checked-at``."""
 		pipeline = self.Data("pyVHDLModel")["todos"][0]["pipelines"][0]
 		self.assertEqual(("failure", "retry", "No runner.\n"), (pipeline["result"], pipeline["next-action"], pipeline["comment"]))
 		self.assertIn("checked-at", pipeline)
 
 	def test_Refused(self) -> None:
+		"""A run listed twice, an unknown result, a missing result and a question are refused."""
 		for arguments in (
 			("VM1", f"--url={URL}", "--result=failure"),       # listed already
 			("VM1", f"--url={URL}/2", "--result=broken"),      # unknown result
@@ -55,11 +63,13 @@ class Pipelines(FindingsTestcase):
 				self.Fails("add-pipeline", *arguments)
 
 	def test_Filters(self) -> None:
+		"""``pipelines`` and ``list`` filter by result and next action."""
 		self.assertIn("retry", self.Ok("pipelines", "--all-repos", "--next-action=retry"))
 		self.assertEqual("(no pipelines)", self.Ok("pipelines", "--all-repos", "--result=success"))
 		self.assertEqual("VM1", self.Ok("list", "--repo=VM", "--pipeline-action=retry", "--format=ids"))
 
 	def test_UpdateAndRemove(self) -> None:
+		"""A run is updated and removed by its URL."""
 		self.Ok("update-pipeline", "VM1", f"--url={URL}", "--result=success", "--next-action=none")
 		self.assertEqual("success", self.Data("pyVHDLModel")["todos"][0]["pipelines"][0]["result"])
 		self.Fails("update-pipeline", "VM1", f"--url={URL}/other", "--result=success")

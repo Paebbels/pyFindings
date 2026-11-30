@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -31,32 +36,52 @@ class Program(FindingsTestcase):
 	"""The program itself: version, help, doctor, and the same program run as a module."""
 
 	def test_Version(self) -> None:
-		self.assertStartsWith(self.Ok("--version"), "findings ")
+		"""``version`` names the program's version and the data format."""
+		output = self.Ok("version")
+		self.assertIn("Version:       v", output)
+		self.assertIn("Data format:   v0.1", output)
+
+	def test_VersionFlag(self) -> None:
+		"""``--version`` prints the same as ``version``."""
+		self.assertIn("Version:       v", self.Ok("--version"))
 
 	def test_RunModule(self) -> None:
-		"""``python -m findings`` behaves like the console script."""
-		result = self.RunModule("--version", environment=self._Environment(), workingDirectory=self._workspace)
+		"""``python -m pyFindings`` behaves like the console script."""
+		result = self.RunModule("version", environment=self._Environment(), workingDirectory=self._workspace)
 		self.assertExitCode(result)
-		self.assertStartsWith(result.stdout, "findings ")
+		self.assertIn("Version:       v", result.stdout)
 
 	def test_HelpOfCommand(self) -> None:
+		"""``help COMMAND`` shows the command's options."""
 		self.assertIn("--proposal", self.Ok("help", "add-question"))
 
+	def test_HelpOfUnknownCommand(self) -> None:
+		"""``help`` of an unknown command is an error."""
+		self.assertIn("Command 'nothing' is unknown.", self.Fails("help", "nothing"))
+
+	def test_UnknownArgument(self) -> None:
+		"""An unknown argument is a usage error, not ignored."""
+		self.Fails("repos", "--nothing", expected=2)
+
 	def test_Doctor(self) -> None:
-		self.assertNotIn("FAIL", self.Ok("doctor"))
+		"""``doctor`` finds the schemas and the data directory."""
+		self.assertIn("ok:     data directory", self.Ok("doctor"))
 
 
 class Repositories(FindingsTestcase):
 	"""Registering repositories in ``repositories.yaml``."""
 
 	def test_Init(self) -> None:
+		"""``init`` registers repositories in order, ``repos`` lists them."""
 		self.InitRepositories()
 		index = self.Data("repositories")
 		self.assertEqual(["T", "VM", "X"], list(index["repositories"]))
 		self.assertEqual("pyVHDLModel", index["repositories"]["VM"]["name"])
 		self.assertIn("pyVHDLModel", self.Ok("repos"))
+		self.assertIn('"name": "pyVHDLModel"', self.Ok("repos", "--format=json"))
 
 	def test_InitRefused(self) -> None:
+		"""A used prefix or name, and an invalid prefix, are refused."""
 		self.InitRepositories()
 		for arguments in (
 			("--repo=other", "--prefix=VM"),       # prefix in use
@@ -68,17 +93,22 @@ class Repositories(FindingsTestcase):
 				self.Fails("init", *arguments)
 
 	def test_Path(self) -> None:
+		"""``path`` prints the database file."""
 		self.InitRepositories()
 		self.assertEndsWith(self.Ok("path", "--repo=VM"), "pyVHDLModel.findings.yaml")
 
 	def test_UnregisteredRepository(self) -> None:
-		self.assertIn("is not registered", self.Fails("list", "--repo=nothing"))
+		"""An unregistered repository is an error with a hint how to register it."""
+		stderr = self.Fails("list", "--repo=nothing")
+		self.assertIn("Repository 'nothing' isn't registered.", stderr)
+		self.assertIn("findings init --repo=nothing", stderr)
 
 
 class DataDirectory(FindingsTestcase):
 	"""Finding the data directory."""
 
 	def test_SearchedUpwards(self) -> None:
+		"""The data directory is found in a parent directory."""
 		self.InitRepositories()
 		subdirectory = self._workspace / "pyTooling" / "src"
 		subdirectory.mkdir(parents=True)
@@ -87,11 +117,12 @@ class DataDirectory(FindingsTestcase):
 		self.assertIn("pyTooling", result.stdout)
 
 	def test_Missing(self) -> None:
+		"""Without a data directory, the error says where it was searched."""
 		(self._workspace / ".findings").rmdir()
 		self.assertIn("No '.findings' folder found", self.Fails("repos"))
 
 	def test_GitWorkingCopySelectsRepository(self) -> None:
-		"""Without --repo, the git working copy around the current directory selects the repository."""
+		"""Without ``--repo``, the git working copy around the current directory selects the repository."""
 		self.InitRepositories()
 		(self._workspace / "pyVHDLModel" / ".git").mkdir(parents=True)
 		result = self.Run("add-todo", "--title=From inside", workingDirectory=self._workspace / "pyVHDLModel")

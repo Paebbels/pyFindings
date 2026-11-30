@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -29,15 +34,14 @@ Application tests: the ``findings`` program is run as a separate process, as a u
 The console script ``findings`` must be on ``PATH``: install the package (wheel or ``pip install .``) first.
 Every testcase gets its own empty workspace with a ``.findings`` data directory.
 """
-from os       import environ, pathsep
-from pathlib  import Path
-from tempfile import TemporaryDirectory
-from typing   import Any, ClassVar
+from pathlib           import Path
+from subprocess        import CompletedProcess
+from tempfile          import TemporaryDirectory
+from typing            import Any, ClassVar, Optional as Nullable
 
-from pyTooling.Testing import ApplicationTestcase
 from ruamel.yaml       import YAML
 
-SOURCE_DIRECTORY = Path(__file__).resolve().parent.parent.parent   # repository root, for RunModule
+from pyTooling.Testing import ApplicationTestcase
 
 
 class FindingsTestcase(ApplicationTestcase):
@@ -45,27 +49,34 @@ class FindingsTestcase(ApplicationTestcase):
 	Base-class of the application tests: a temporary workspace and helpers to run the program in it.
 	"""
 
-	_CONSOLE_SCRIPT:  ClassVar[str] = "findings"
-	_RUNNABLE_MODULE: ClassVar[str] = "pyFindings"
+	_CONSOLE_SCRIPT:  ClassVar[str] = "findings"    #: Name of the console script.
+	_RUNNABLE_MODULE: ClassVar[str] = "pyFindings"  #: Package run by ``python -m``.
 
-	_temporary: TemporaryDirectory   #: The temporary workspace, removed after each testcase.
-	_workspace: Path                 #: Its path; holds the data directory ``.findings``.
+	_temporary: TemporaryDirectory  #: The temporary workspace, removed after each testcase.
+	_workspace: Path                #: Its path; holds the data directory ``.findings``.
 
 	def setUp(self) -> None:
-		"""Create an empty workspace with a ``.findings`` data directory."""
+		"""
+		Create an empty workspace with a ``.findings`` data directory.
+		"""
 		super().setUp()
 		self._temporary = TemporaryDirectory(prefix="findings-")
 		self._workspace = Path(self._temporary.name)
 		(self._workspace / ".findings").mkdir()
 
 	def tearDown(self) -> None:
-		"""Remove the workspace."""
+		"""
+		Remove the workspace.
+		"""
 		self._temporary.cleanup()
 		super().tearDown()
 
-	def _Environment(self) -> dict[str, Any]:
+	def _Environment(self) -> dict[str, Nullable[str]]:
 		"""
 		Return the environment changes for the program: no inherited selection, a fixed author.
+
+		Everything else - ``PATH``, ``PYTHONPATH`` - is inherited, so the program found is the one installed for the test
+		run.
 
 		:returns: Variables to set, or with value ``None``, to remove.
 		"""
@@ -74,10 +85,9 @@ class FindingsTestcase(ApplicationTestcase):
 			"FINDINGS_REPO":   None,
 			"CLAUDECODE":      None,
 			"FINDINGS_AUTHOR": "test",
-			"PYTHONPATH":      pathsep.join(filter(None, (str(SOURCE_DIRECTORY), environ.get("PYTHONPATH")))),   # for RunModule
 		}
 
-	def Run(self, *arguments: str, stdInput: str | None = None, workingDirectory: Path | None = None):
+	def Run(self, *arguments: str, stdInput: Nullable[str] = None, workingDirectory: Nullable[Path] = None) -> CompletedProcess:
 		"""
 		Run the console script in the workspace.
 
@@ -90,11 +100,11 @@ class FindingsTestcase(ApplicationTestcase):
 			*arguments,
 			stdInput=stdInput,
 			environment=self._Environment(),
-			workingDirectory=workingDirectory or self._workspace,
+			workingDirectory=self._workspace if workingDirectory is None else workingDirectory,
 			timeout=60.0,
 		)
 
-	def Ok(self, *arguments: str, stdInput: str | None = None) -> str:
+	def Ok(self, *arguments: str, stdInput: Nullable[str] = None) -> str:
 		"""
 		Run the console script and expect success.
 
@@ -104,6 +114,7 @@ class FindingsTestcase(ApplicationTestcase):
 		"""
 		result = self.Run(*arguments, stdInput=stdInput)
 		self.assertExitCode(result, 0)
+
 		return result.stdout.rstrip("\n")
 
 	def Fails(self, *arguments: str, expected: int = 1) -> str:
@@ -116,6 +127,7 @@ class FindingsTestcase(ApplicationTestcase):
 		"""
 		result = self.Run(*arguments)
 		self.assertExitCode(result, expected)
+
 		return result.stderr
 
 	def Data(self, name: str, suffix: str = "findings") -> Any:
@@ -127,6 +139,7 @@ class FindingsTestcase(ApplicationTestcase):
 		:returns:      The file's content.
 		"""
 		fileName = "repositories.yaml" if name == "repositories" else f"{name}.{suffix}.yaml"
+
 		return YAML(typ="rt").load((self._workspace / ".findings" / fileName).read_text(encoding="utf-8"))
 
 	def File(self, name: str) -> Path:
@@ -139,7 +152,9 @@ class FindingsTestcase(ApplicationTestcase):
 		return self._workspace / ".findings" / name
 
 	def InitRepositories(self) -> None:
-		"""Register pyTooling (``T``), pyVHDLModel (``VM``) and CrossRepo (``X``)."""
+		"""
+		Register pyTooling (``T``), pyVHDLModel (``VM``) and CrossRepo (``X``).
+		"""
 		self.Ok("init", "--repo=pyTooling", "--prefix=T")
 		self.Ok("init", "--repo=pyVHDLModel", "--prefix=VM")
 		self.Ok("init", "--repo=CrossRepo", "--prefix=X")

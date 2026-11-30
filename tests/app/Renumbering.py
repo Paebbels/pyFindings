@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -31,6 +36,7 @@ class Renumbering(FindingsTestcase):
 	"""Archiving closed items and renumbering open ones, across repositories."""
 
 	def setUp(self) -> None:
+		"""Create items in pyTooling and CrossRepo referring to each other, then close T1, T3 and T4."""
 		super().setUp()
 		self.InitRepositories()
 		self.Ok("add-finding", "--repo=T", "--title=Bug")                            # T1 -> archived
@@ -45,6 +51,7 @@ class Renumbering(FindingsTestcase):
 		self.Ok("close", "T1", "T3", "T4")
 
 	def test_DryRun(self) -> None:
+		"""``--dry-run`` reports and changes nothing."""
 		before = self.File("pyTooling.findings.yaml").read_text()
 		output = self.Ok("renumber", "T", "--dry-run")
 		self.assertIn("would archive 3 closed items: T1, T3, T4", output)
@@ -53,6 +60,7 @@ class Renumbering(FindingsTestcase):
 		self.assertFalse(self.File("pyTooling.archive.yaml").exists())
 
 	def test_Renumber(self) -> None:
+		"""Closed items are archived, open ones renumbered; IDs are rewritten in every repository."""
 		self.Ok("renumber", "T")
 		database = self.Data("pyTooling")
 		self.assertEqual(["T1", "T2", "T3"], [item["id"] for item in database["todos"]])
@@ -72,6 +80,7 @@ class Renumbering(FindingsTestcase):
 		self.assertEqual("T4", self.Ok("add-todo", "--repo=T", "--title=New"))
 
 	def test_OldIds(self) -> None:
+		"""An old ID is explained from the archive."""
 		self.Ok("renumber", "T")
 		self.assertIn("T6 was renumbered to T3", self.Fails("show", "T6"))
 		output = self.Ok("show", "T4")

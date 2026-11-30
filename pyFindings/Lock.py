@@ -35,6 +35,7 @@ The standard library offers the operating system's lock (:func:`fcntl.flock`), w
 at once. :class:`FileLock` adds what a command line program needs: wait for another process, but not forever.
 
 Written in pyTooling's style, so it can move there later (see the issue draft "Add a file lock with a timeout").
+Missing up to pyTooling 10.3.0; remove this module once the minimum pyTooling version provides it.
 
 .. note::
 

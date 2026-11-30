@@ -32,7 +32,8 @@
 Command line argument attributes missing in :mod:`pyTooling.Attributes.ArgParse`.
 
 Written in pyTooling's style, so they can move there later (see the issue draft
-"Attributes.ArgParse: add a repeatable valued flag").
+"Attributes.ArgParse: add a repeatable valued flag"). Missing up to pyTooling 10.3.0; remove this module once the
+minimum pyTooling version provides it.
 """
 from typing                                 import Any, Optional as Nullable
 

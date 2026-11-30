@@ -326,7 +326,7 @@ class Proposal(TitledNode):
 	"""
 
 	_KEY_ORDER:     ClassVar[tuple[str, ...]] = ("title", "description", "withdrawn")  #: Order of the keys.
-	_MARKDOWN_KEYS: ClassVar[frozenset[str]] = frozenset({"description"})              #: Markdown keys.
+	_MARKDOWN_KEYS: ClassVar[frozenset[str]]  = frozenset({"description"})             #: Markdown keys.
 
 	_label: str  #: The proposal's label, its key in the question's ``proposals``.
 
@@ -419,7 +419,7 @@ class Pipeline(Node):
 	"""
 
 	_KEY_ORDER:     ClassVar[tuple[str, ...]] = ("url", "result", "next-action", "checked-at", "comment")  #: Order of the keys.
-	_MARKDOWN_KEYS: ClassVar[frozenset[str]] = frozenset({"comment"})                                      #: Markdown keys.
+	_MARKDOWN_KEYS: ClassVar[frozenset[str]]  = frozenset({"comment"})                                     #: Markdown keys.
 
 	def __init__(
 		self,
@@ -545,13 +545,13 @@ class Item(TitledNode):
 
 	KIND: ClassVar[Kind]  #: The kind of the item, set by each derived class.
 
-	_KEY_ORDER: ClassVar[tuple[str, ...]] = (
+	_KEY_ORDER:     ClassVar[tuple[str, ...]] = (
 		"id", "title", "status", "priority", "effort", "labels", "description", "repositories",
 		"proposals", "recommended", "recommendation", "chosen", "answer", "answered-at", "answered-by",
 		"locations", "pipelines", "related-ids", "related-issues", "related-pullrequests",
 		"created-at", "created-by", "last-updated-at", "last-asked-at", "ask-count",
 	)                                                                                                      #: Order of the keys.
-	_MARKDOWN_KEYS: ClassVar[frozenset[str]] = frozenset({"description", "answer", "recommendation"})      #: Markdown keys.
+	_MARKDOWN_KEYS: ClassVar[frozenset[str]]  = frozenset({"description", "answer", "recommendation"})     #: Markdown keys.
 
 	def __init__(
 		self,
@@ -1435,7 +1435,7 @@ class RolloutTarget(Node):
 	"""
 
 	_KEY_ORDER:     ClassVar[tuple[str, ...]] = ("state", "branch", "pull-request", "pipelines", "comment", "updated-at")  #: Order of the keys.
-	_MARKDOWN_KEYS: ClassVar[frozenset[str]] = frozenset({"comment"})                                                     #: Markdown keys.
+	_MARKDOWN_KEYS: ClassVar[frozenset[str]]  = frozenset({"comment"})                                                     #: Markdown keys.
 
 	_prefix: str  #: The repository's prefix, the target's key in the rollout's ``repositories``.
 

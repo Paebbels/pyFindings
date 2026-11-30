@@ -263,8 +263,10 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		"""
 		super().__init__(Mode.TextToStdOut_ErrorsToStdErr)
 
-		# WORKAROUND: TerminalApplication writes ANSI color codes into pipes and files, too (issue draft "TerminalUI:
-		# no colors when the output isn't a terminal"). Agents read the output as text, so colors stay off there.
+		# WORKAROUND: for pyTooling <= 10.3.0 (current release); remove it once the minimum version in pyproject.toml
+		#   includes the fix of issue draft "TerminalUI: no colors when the output isn't a terminal".
+		# TerminalApplication writes ANSI color codes into pipes and files, too. Agents read the output as text, so
+		# colors stay off there.
 		if not (self._stdout.isatty() and self._stderr.isatty()):
 			Application.FOREGROUND = {color: "" for color in TerminalApplication.FOREGROUND}
 
@@ -283,7 +285,12 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 		Same as :meth:`TerminalApplication._PrintHeadline <pyTooling.TerminalUI.TerminalApplication._PrintHeadline>`, but
 		with the colors of this class - they are off when the output isn't a terminal - and the color reset at the end of
-		each line (WORKAROUND, issue draft "TerminalUI: no colors when the output isn't a terminal").
+		each line.
+
+		.. admonition:: Workaround for pyTooling <= 10.3.0
+
+		   Remove this method once the minimum pyTooling version includes the fix of issue draft "TerminalUI: no colors
+		   when the output isn't a terminal".
 
 		:param width: Optional, number of characters of the lines; ``0`` uses the terminal's width. Default: ``80``.
 		"""
@@ -301,8 +308,12 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		Parse the command line arguments and call the handler method the command selects.
 
 		Unlike :meth:`ArgParseHelperMixin.Run <pyTooling.Attributes.ArgParse.ArgParseHelperMixin.Run>`, an unknown
-		argument is a usage error instead of being ignored (see the issue draft "Attributes.ArgParse: Run ignores unknown
-		arguments").
+		argument is a usage error instead of being ignored.
+
+		.. admonition:: Workaround for pyTooling <= 10.3.0
+
+		   Use the inherited method's argument parsing once the minimum pyTooling version includes the fix of issue draft
+		   "Attributes.ArgParse: Run ignores unknown arguments".
 
 		The data model reports a value it doesn't accept - a title of several lines, an unknown status - as
 		:exc:`ValueError`. Here, at the user interface, such an error becomes an :exc:`~pyFindings.InvalidValueError`

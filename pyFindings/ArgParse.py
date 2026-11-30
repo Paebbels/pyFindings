@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -29,10 +34,10 @@ Command line argument attributes missing in :mod:`pyTooling.Attributes.ArgParse`
 Written in pyTooling's style, so they can move there later (see the issue draft
 "Attributes.ArgParse: add a repeatable valued flag").
 """
-from typing import Optional as Nullable
+from typing                                 import Optional as Nullable
 
-from pyTooling.Decorators                   import export
 from pyTooling.Attributes.ArgParse.Argument import NamedAndValuedArgument
+from pyTooling.Decorators                   import export
 
 
 @export

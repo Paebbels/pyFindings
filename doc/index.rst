@@ -58,6 +58,7 @@ The accompanying documentation is licensed under :ref:`Creative Commons - Attrib
 
    News
    Installation
+   Dependency
    GettingStarted
 
 .. raw:: latex

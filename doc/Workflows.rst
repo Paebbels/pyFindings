@@ -55,24 +55,53 @@ Work across repositories
 ************************
 
 A repository without a git working copy, by convention ``CrossRepo`` with prefix ``X``, collects work that spans
-repositories, e.g. raising a dependency everywhere:
+repositories:
 
 .. code-block:: bash
 
    findings init --repo=CrossRepo --prefix=X
-   findings --repo=X add-todo --title="Apply pyTooling 8.1 to all requirements.txt files" \
-            --related-id=T1 --related-id=VM2 --related-id=OS7
+   findings --repo=X add-todo --title="Decide on one version scheme for all packages" --related-id=T1 --related-id=VM2
+
+.. _WORKFLOWS/Rollouts:
+
+Rollouts
+********
+
+A rollout applies one change to several repositories - a new pipeline version, a raised dependency, a renamed API - and
+tracks it per repository: its state, branch, pull request and CI runs.
+
+.. code-block:: bash
+
+   findings --repo=X add-rollout --title="Use pyTooling/Actions r10" --effort=m --target=T --target=VM --target=OS
+   findings update-target X-R1 T --branch=claude/actions-r10 --pr=https://github.com/pyTooling/pyTooling/pull/41
+   findings update-target X-R1 T --pipeline=https://github.com/pyTooling/pyTooling/actions/runs/7 --result=success
+   findings update-target X-R1 T --state=pr-merged
+   findings update-target X-R1 OS --state=on-hold --comment="Waits for the OSVVM 2026.12 release."
+   findings rollouts --all-repos                 # status, merged/total, repositories still to do
+
+====================  ==================================================================================================
+Repository state      Meaning
+====================  ==================================================================================================
+``pending``           Not worked on yet.
+``on-hold``           Parked on purpose, e.g. waiting for a release; the comment says why.
+``pr-created``        A pull request waits for its merge; ``--pr`` sets this state.
+``pr-merged``         Merged: done in this repository.
+====================  ==================================================================================================
+
+The rollout's status follows: ``not-started`` becomes ``ongoing`` when the first repository leaves ``pending``, and
+``finished`` when every repository is merged. ``paused`` is set by hand with ``set-status``. Finished rollouts stay in
+the database until ``renumber`` moves them to the archive (see :ref:`WORKFLOWS/Renumber`).
 
 .. _WORKFLOWS/Renumber:
 
-Renumbering
-***********
+Renumbering and archiving
+*************************
 
-After a while most numbers belong to closed items. ``renumber`` resets a repository's numbering:
+After a while most numbers belong to closed items. ``renumber`` archives them and resets a repository's numbering:
 
-1. Closed items move, unchanged, to :file:`<repo>.archive.yaml`.
+1. Closed items - also finished rollouts - move, unchanged, to :file:`<repo>.archive.yaml`.
 2. Open items get new numbers 1, 2, 3 ... in their current order; findings and todos share one sequence, questions
-   have their own.
+   and rollouts have their own.
 3. ``related-ids`` in every database are rewritten; references to archived items are removed.
 4. Mentions of old IDs in titles and Markdown fields of every database are rewritten; mentions of archived items
    become ``T5 (archived 2026-12-01)``.

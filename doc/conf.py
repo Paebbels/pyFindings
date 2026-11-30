@@ -250,6 +250,18 @@ todo_link_only = True
 
 
 # ==============================================================================
+# pyTooling.Sphinx - dependency tables
+# ==============================================================================
+pyTooling_Dependency_Requirements = {
+	"package":       {"file":      "../requirements.txt"},
+	"testing":       {"file":      "../tests/requirements.txt"},
+	"documentation": {"file":      "requirements.txt"},
+	"packaging":     {"pyproject": True},
+}
+pyTooling_Dependency_PackageOverrides = "Dependency.PackageOverrides.yaml"
+
+
+# ==============================================================================
 # pyTooling.Sphinx - reports of domain 'report'
 # ==============================================================================
 pyTooling_Unittest_Testsuites = {

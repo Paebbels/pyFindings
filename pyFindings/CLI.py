@@ -72,8 +72,6 @@ from pyFindings.Model                         import Effort, FindingStatus, Item
 from pyFindings.Workspace                     import Workspace
 
 
-__all__ = ["Handler", "Decorator"]
-
 Handler = Callable[..., Any]
 """A command handler method."""
 

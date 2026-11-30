@@ -24,7 +24,8 @@ Getting Started
 
    .. code-block:: bash
 
-      findings --repo=VM add-finding --title="Name resolution ignores secondary units" --priority=high --label=bug
+      findings labels                         # the labels items may carry
+      findings --repo=VM add-finding --title="Name resolution ignores secondary units" --priority=high --label=bug-fix
       findings promote VM1                    # -> VM2, a todo linked to VM1
       findings --repo=X add-todo --title="Apply pyTooling 8.1 to all requirements.txt files" --related-id=VM2
       findings list --all-repos

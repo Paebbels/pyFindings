@@ -267,6 +267,25 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 			add_help=False,
 		)
 
+	def _PrintHeadline(self, width: int = 80) -> None:
+		"""
+		Print the program headline, framed by lines.
+
+		Same as :meth:`TerminalApplication._PrintHeadline <pyTooling.TerminalUI.TerminalApplication._PrintHeadline>`, but
+		with the colors of this class - they are off when the output isn't a terminal - and the color reset at the end of
+		each line (WORKAROUND, issue draft "TerminalUI: no colors when the output isn't a terminal").
+
+		:param width: Optional, number of characters of the lines; ``0`` uses the terminal's width. Default: ``80``.
+		"""
+		if width == 0:
+			width = self._width
+
+		headline = self.FOREGROUND["HEADLINE"]
+		reset =    self.FOREGROUND["NOCOLOR"]
+		self.WriteNormal(f"{headline}{'=' * width}{reset}")
+		self.WriteNormal(f"{headline}{self.HEADLINE:^{width}s}{reset}")
+		self.WriteNormal(f"{headline}{'=' * width}{reset}")
+
 	def Run(self, enableAutoComplete: bool = True) -> None:
 		"""
 		Parse the command line arguments and call the handler method the command selects.

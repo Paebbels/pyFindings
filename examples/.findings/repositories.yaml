@@ -1,0 +1,14 @@
+# Index of all findings databases: prefix -> repository.
+# Do not edit by hand - use 'findings init' (see README.md).
+format-version: "1.0"
+repositories:
+  T:
+    name: pyTooling
+    path: /work/pyTooling
+    remote: https://github.com/pyTooling/pyTooling.git
+  VM:
+    name: pyVHDLModel
+    path: /work/pyVHDLModel
+    remote: https://github.com/VHDL/pyVHDLModel.git
+  X:
+    name: CrossRepo

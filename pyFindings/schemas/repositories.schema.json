@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/findings/repositories.schema.json",
+  "title": "Findings repository index",
+  "description": "repositories.yaml in the findings data directory: maps ID prefixes to repositories and their databases (<name>.findings.yaml). Written by 'findings init'.",
+  "type": "object",
+  "required": [
+    "format-version",
+    "repositories"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format-version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "repositories": {
+      "type": "object",
+      "description": "Repositories keyed by their ID prefix (1 to 6 upper-case letters).",
+      "propertyNames": {
+        "pattern": "^[A-Z]{1,6}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "description": "Repository name, unique; database file is <name>.findings.yaml."
+          },
+          "path": {
+            "type": "string",
+            "description": "Local path of the git working copy."
+          },
+          "remote": {
+            "type": "string",
+            "description": "URL of the upstream remote."
+          }
+        }
+      }
+    }
+  }
+}

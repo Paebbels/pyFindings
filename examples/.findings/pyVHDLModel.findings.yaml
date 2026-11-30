@@ -1,0 +1,103 @@
+# Findings database of repository 'pyVHDLModel' (prefix VM).
+# Do not edit by hand - use 'findings' (see README.md).
+format-version: "1.0"
+repository:
+  name: pyVHDLModel
+  prefix: VM
+  path: /work/pyVHDLModel
+  remote: https://github.com/VHDL/pyVHDLModel.git
+next-number:
+  finding: 4
+  question: 2
+findings:
+  - id: VM1
+    title: Name resolution ignores context items of secondary units
+    status: confirmed
+    priority: high
+    labels:
+      - bug
+      - analysis
+    description: |
+      `LinkContextItems` only walks primary units. Architectures and package
+      bodies with their own `use` clauses are not linked.
+    locations:
+      - pyVHDLModel/__init__.py:1840-1875
+    related-ids:
+      - VM3
+    created-at: "2026-11-30T09:12:00Z"
+    created-by: claude
+    last-updated-at: "2026-11-30T09:20:00Z"
+todos:
+  - id: VM2
+    title: Get the macOS unit-test job green again
+    status: blocked
+    priority: medium
+    labels:
+      - ci
+    description: |
+      Unit tests on macOS fail since the runner image update.
+    pipelines:
+      - url: https://github.com/VHDL/pyVHDLModel/actions/runs/12345678901
+        result: failure
+        next-action: retry
+        checked-at: "2026-11-30T10:30:00Z"
+        comment: |
+          Job *Unit tests (macOS, 3.13)* never started: no runner available.
+          Not caused by this change. Retry.
+      - url: https://github.com/VHDL/pyVHDLModel/actions/runs/12345678955
+        result: failure
+        next-action: wait-for-release
+        checked-at: "2026-11-30T10:35:00Z"
+        comment: |
+          `pyTooling.Platform` misdetects the new runner image.
+          Fixed upstream but not released yet (T1).
+    related-ids:
+      - T1
+      - X1
+    created-at: "2026-11-30T10:20:00Z"
+    created-by: claude
+    last-updated-at: "2026-11-30T10:35:00Z"
+  - id: VM3
+    title: Link context items of architectures and package bodies
+    status: open
+    priority: high
+    labels:
+      - analysis
+    description: |
+      Fixes VM1. Add tests with `use` clauses in a secondary unit.
+    related-ids:
+      - VM1
+      - VM-Q1
+    created-at: "2026-11-30T09:20:00Z"
+    created-by: claude
+    last-updated-at: "2026-11-30T09:20:00Z"
+questions:
+  - id: VM-Q1
+    title: Should context items of a secondary unit shadow those of its primary unit?
+    status: open
+    priority: medium
+    labels:
+      - design-decision
+    description: |
+      Needed for VM3. VHDL merges both scopes; the question is how pyVHDLModel
+      reports a conflict between them.
+    proposals:
+      A:
+        title: Merge silently, secondary unit wins
+        description: |
+          Simple. Conflicts stay invisible to users of the model.
+      B:
+        title: Merge and record a warning on the secondary unit
+        description: |
+          Keeps the information. Needs a small warning list on `DesignUnit`.
+    recommended: B
+    recommendation: |
+      B. It matches the language rules and makes conflicts visible to tools
+      built on pyVHDLModel.
+    related-ids:
+      - VM3
+    created-at: "2026-11-30T09:22:00Z"
+    created-by: claude
+    last-updated-at: "2026-11-30T09:30:00Z"
+    last-asked-at: "2026-11-30T09:25:00Z"
+    ask-count: 1

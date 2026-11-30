@@ -1,0 +1,28 @@
+# Findings database of repository 'pyTooling' (prefix T).
+# Do not edit by hand - use 'findings' (see README.md).
+format-version: "1.0"
+repository:
+  name: pyTooling
+  prefix: T
+  path: /work/pyTooling
+  remote: https://github.com/pyTooling/pyTooling.git
+next-number:
+  finding: 2
+  question: 1
+findings: []
+todos:
+  - id: T1
+    title: Release 8.1 with the fixed Platform detection
+    status: open
+    priority: high
+    labels:
+      - release
+    description: |
+      pyVHDLModel's CI needs the fix in a released version (see VM2).
+    related-ids:
+      - VM2
+      - X1
+    created-at: "2026-11-30T10:40:00Z"
+    created-by: claude
+    last-updated-at: "2026-11-30T10:40:00Z"
+questions: []

@@ -35,7 +35,7 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 
 from pyTooling.Testing        import Testcase
 
-from pyFindings               import InvalidValueError, ItemError
+from pyFindings               import FindingsException, ItemError
 from pyFindings.Database      import Database, YAMLFile
 from pyFindings.Item          import Question, Todo
 from pyFindings.Model         import ItemId, Priority, TodoStatus
@@ -72,9 +72,10 @@ class Items(Testcase):
 	def test_Title(self) -> None:
 		"""A title of several lines or more than 200 characters is refused, with a note on what was given."""
 		todo = Todo(ItemId.Parse("VM1"), "Title")
-		with self.assertRaises(InvalidValueError) as context:
+		with self.assertRaises(ValueError) as context:
 			todo.Title = "x" * 201
 
+		self.assertNotIsInstance(context.exception, FindingsException, "The data model raises a plain ValueError.")
 		self.assertEqual("Title is longer than 200 characters.", str(context.exception))
 		self.assertIn("Got 201 characters.", context.exception.__notes__)
 
@@ -102,7 +103,7 @@ class Questions(Testcase):
 	def test_AnswerNeedsSomething(self) -> None:
 		"""An answer without a choice and without a text is refused."""
 		question = Question(ItemId.Parse("VM-Q1"), "Which?")
-		with self.assertRaises(InvalidValueError):
+		with self.assertRaises(ValueError):
 			question.SetAnswer(None, " ", "human")
 
 	def test_UnknownProposal(self) -> None:

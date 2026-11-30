@@ -303,12 +303,25 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		argument is a usage error instead of being ignored (see the issue draft "Attributes.ArgParse: Run ignores unknown
 		arguments").
 
+		The data model reports a value it doesn't accept - a title of several lines, an unknown status - as
+		:exc:`ValueError`. Here, at the user interface, such an error becomes an :exc:`~pyFindings.InvalidValueError`
+		with the same message and notes, so it's written as an error instead of a traceback.
+
 		:param enableAutoComplete: Optional, if ``True``, register the parser with ``argcomplete``, if installed.
+		:raises InvalidValueError: If a value given on the command line isn't accepted.
 		"""
 		if enableAutoComplete:
 			self._EnabledAutoComplete()
 
-		self._RouteToHandler(self.MainParser.parse_args())
+		try:
+			self._RouteToHandler(self.MainParser.parse_args())
+		except FindingsException:
+			raise
+		except ValueError as cause:
+			ex = InvalidValueError(str(cause))
+			for note in getattr(cause, "__notes__", ()):
+				ex.add_note(note)
+			raise ex from cause
 
 	# --- helpers -------------------------------------------------------------------------------------------------------
 

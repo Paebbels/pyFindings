@@ -151,11 +151,11 @@ class YAMLFile(metaclass=ExtendedType, slots=True):
 		"""
 		Read a file.
 
-		:param path:               Location of the file.
-		:param parent:             Optional, the workspace.
-		:returns:                  The file.
+		:param path:                Location of the file.
+		:param parent:              Optional, the workspace.
+		:returns:                   The file.
 		:raises DataDirectoryError: If the file doesn't exist.
-		:raises FileFormatError:   If the file isn't YAML, or its root isn't a mapping.
+		:raises FileFormatError:    If the file isn't YAML, or its root isn't a mapping.
 		"""
 		try:
 			with path.open(encoding="utf-8") as file:
@@ -419,15 +419,15 @@ class Label(Node):
 		"""
 		Initializes a label.
 
-		:param name:               The name: lower-case words joined by ``-``.
-		:param description:        What the label is for.
-		:param parent:             Optional, the index.
-		:raises ValueError:        If parameter 'name' is None.
-		:raises TypeError:         If parameter 'name' is not of type :class:`str`.
-		:raises InvalidValueError: If parameter 'name' isn't lower-case words joined by ``-``.
-		:raises ValueError:        If parameter 'description' is None.
-		:raises TypeError:         If parameter 'description' is not of type :class:`str`.
-		:raises InvalidValueError: If parameter 'description' is empty.
+		:param name:        The name: lower-case words joined by ``-``.
+		:param description: What the label is for.
+		:param parent:      Optional, the index.
+		:raises ValueError: If parameter 'name' is None.
+		:raises TypeError:  If parameter 'name' is not of type :class:`str`.
+		:raises ValueError: If parameter 'name' isn't lower-case words joined by ``-``.
+		:raises ValueError: If parameter 'description' is None.
+		:raises TypeError:  If parameter 'description' is not of type :class:`str`.
+		:raises ValueError: If parameter 'description' is empty.
 		"""
 		super().__init__(parent=parent)
 
@@ -438,7 +438,7 @@ class Label(Node):
 			ex.add_note(f"Got type '{getFullyQualifiedName(name)}'.")
 			raise ex
 		elif LABEL_PATTERN.fullmatch(name) is None:
-			ex = InvalidValueError(f"'{name}' isn't a label.")
+			ex = ValueError(f"'{name}' isn't a label.")
 			ex.add_note("A label is lower-case words joined by '-', e.g. code-quality.")
 			raise ex
 
@@ -449,7 +449,7 @@ class Label(Node):
 			ex.add_note(f"Got type '{getFullyQualifiedName(description)}'.")
 			raise ex
 		elif description.strip() == "":
-			raise InvalidValueError(f"Label '{name}' has no description.")
+			raise ValueError(f"Label '{name}' has no description.")
 
 		self._name = name
 		self._Set("description", description)

@@ -43,7 +43,6 @@ from pyTooling.Common      import StringEnum, getFullyQualifiedName
 from pyTooling.Decorators  import export, readonly
 from pyTooling.MetaClasses import ExtendedType
 
-from pyFindings            import InvalidValueError
 
 
 __all__ = ["PREFIX_PATTERN", "REPOSITORY_NAME_PATTERN"]
@@ -69,8 +68,8 @@ class Vocabulary(StringEnum):
 	"""
 	Base-class of the enumerations whose values appear in data files and on the command line.
 
-	:meth:`Parse` reports a value no member carries as :exc:`~pyFindings.InvalidValueError`, so the program shows it as
-	an error listing the allowed values.
+	:meth:`Parse` reports a value no member carries as :exc:`ValueError` naming what the enumeration is, e.g.
+	``'whenever' is not a priority.``, with a note listing the allowed values.
 	"""
 
 	@classmethod
@@ -78,11 +77,11 @@ class Vocabulary(StringEnum):
 		"""
 		Convert a string to the member carrying that value.
 
-		:param value:              The string to convert. ``None`` and the empty string mean *no value was given*.
-		:returns:                  The member carrying that value. If no value was given: ``DEFAULT``, if the
-		                           enumeration declares one, otherwise ``None``.
-		:raises TypeError:         If parameter 'value' is not of type :class:`str`.
-		:raises InvalidValueError: If no member of this enumeration carries that value. |br|
+		:param value:       The string to convert. ``None`` and the empty string mean *no value was given*.
+		:returns:           The member carrying that value. If no value was given: ``DEFAULT``, if the
+		                    enumeration declares one, otherwise ``None``.
+		:raises TypeError:  If parameter 'value' is not of type :class:`str`.
+		:raises ValueError: If no member of this enumeration carries that value. |br|
 		                           The note lists the values it accepts.
 		"""
 		try:
@@ -90,7 +89,7 @@ class Vocabulary(StringEnum):
 		except ValueError as cause:
 			description = cls.Description()
 			article = "an" if description[0] in "aeiou" else "a"
-			ex = InvalidValueError(f"'{value}' is not {article} {description}.")
+			ex = ValueError(f"'{value}' is not {article} {description}.")
 			ex.add_note(f"Allowed values: {', '.join(cls)}.")
 			raise ex from cause
 
@@ -453,11 +452,11 @@ class ItemId(metaclass=ExtendedType, slots=True):
 		An ID is the prefix, the sequence's tag and the number: ``VM23`` (finding or todo), ``VM-Q15`` (question) or
 		``X-R3`` (rollout).
 
-		:param value:              The ID as written.
-		:returns:                  The parsed ID.
-		:raises ValueError:        If parameter 'value' is None.
-		:raises TypeError:         If parameter 'value' is not of type :class:`str`.
-		:raises InvalidValueError: If the value is not an ID. |br|
+		:param value:       The ID as written.
+		:returns:           The parsed ID.
+		:raises ValueError: If parameter 'value' is None.
+		:raises TypeError:  If parameter 'value' is not of type :class:`str`.
+		:raises ValueError: If the value is not an ID. |br|
 		                           The note shows the two forms of an ID.
 		"""
 		if value is None:
@@ -467,7 +466,7 @@ class ItemId(metaclass=ExtendedType, slots=True):
 			ex.add_note(f"Got type '{getFullyQualifiedName(value)}'.")
 			raise ex
 		elif (match := _ID_PATTERN.fullmatch(value)) is None:
-			ex = InvalidValueError(f"'{value}' is not an ID.")
+			ex = ValueError(f"'{value}' is not an ID.")
 			ex.add_note("An ID reads like VM23 (finding or todo), VM-Q15 (question) or X-R3 (rollout).")
 			raise ex
 
@@ -618,17 +617,17 @@ class Location(metaclass=ExtendedType, slots=True):
 		"""
 		Parse a code location.
 
-		:param value:              The location as written, e.g. ``src/uart.py:12-30@3f2a9c1``.
-		:returns:                  The location.
-		:raises InvalidValueError: If the value isn't a location. |br|
+		:param value:       The location as written, e.g. ``src/uart.py:12-30@3f2a9c1``.
+		:returns:           The location.
+		:raises ValueError: If the value isn't a location. |br|
 		                           The note shows the form of a location.
 		"""
 		if not isinstance(value, str) or (match := _LOCATION_PATTERN.fullmatch(value)) is None:
-			ex = InvalidValueError(f"'{value}' is not a code location.")
+			ex = ValueError(f"'{value}' is not a code location.")
 			ex.add_note("A location reads like path, path:12, path:12-30 or path:12-30@3f2a9c1 (commit).")
 			raise ex
 		elif match["last"] is not None and int(match["last"]) < int(match["first"]):
-			ex = InvalidValueError(f"'{value}' is not a code location.")
+			ex = ValueError(f"'{value}' is not a code location.")
 			ex.add_note("The last line of a range comes after the first one.")
 			raise ex
 

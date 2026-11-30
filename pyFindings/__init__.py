@@ -98,8 +98,9 @@ class InvalidValueError(FindingsException, ValueError):
 	"""
 	The exception is raised if a value given by a user - a title, a status, a priority - is not allowed.
 
-	It is a :exc:`ValueError` too, because it reports a wrong value; deriving from :exc:`FindingsException` lets the
-	program report it as an error instead of a crash.
+	It belongs to the user interface and the operations of :class:`~pyFindings.Workspace.Workspace`. The data model
+	(:mod:`~pyFindings.Model`, :mod:`~pyFindings.Item`, :mod:`~pyFindings.Database`) raises a plain :exc:`ValueError`
+	instead; the command line interface converts it into this exception, keeping message and notes.
 	"""
 
 

@@ -31,7 +31,6 @@
 """Unit tests of :mod:`pyFindings.Model`."""
 from pyTooling.Testing import Testcase
 
-from pyFindings        import InvalidValueError
 from pyFindings.Model  import Counter, FindingStatus, ItemId, Kind, Location, Priority, QuestionStatus, TodoStatus
 
 
@@ -48,7 +47,7 @@ class Ids(Testcase):
 		"""Lower-case, leading zeros, missing numbers and too long prefixes aren't IDs."""
 		for value in ("vm23", "VM023", "VM", "VM-15", "ABCDEFG1", "VM-Q0", ""):
 			with self.subTest(value=value):
-				with self.assertRaises(InvalidValueError) as context:
+				with self.assertRaises(ValueError) as context:
 					ItemId.Parse(value)
 
 				self.assertEqual(f"'{value}' is not an ID.", str(context.exception))
@@ -86,7 +85,7 @@ class Vocabulary(Testcase):
 
 	def test_ParseUnknown(self) -> None:
 		"""An unknown value is an error naming the enumeration and listing the allowed values."""
-		with self.assertRaises(InvalidValueError) as context:
+		with self.assertRaises(ValueError) as context:
 			Priority.Parse("on-hold")
 
 		self.assertEqual("'on-hold' is not a priority.", str(context.exception))
@@ -94,7 +93,7 @@ class Vocabulary(Testcase):
 
 	def test_StatusDescription(self) -> None:
 		"""A status enumeration is described by its kind."""
-		with self.assertRaises(InvalidValueError) as context:
+		with self.assertRaises(ValueError) as context:
 			TodoStatus.Parse("resolved")
 
 		self.assertEqual("'resolved' is not a todo status.", str(context.exception))
@@ -124,7 +123,7 @@ class Locations(Testcase):
 		"""Line 0, a reversed range, a short or upper-case hash and an empty path aren't locations."""
 		for value in ("a.py:0", "a.py:30-12", "a.py@123456", "a.py@ABCDEF0", ":12", ""):
 			with self.subTest(value=value):
-				with self.assertRaises(InvalidValueError):
+				with self.assertRaises(ValueError):
 					Location.Parse(value)
 
 	def test_Commit(self) -> None:

@@ -50,7 +50,7 @@ from pyTooling.Common         import getFullyQualifiedName
 from pyTooling.Decorators     import export, readonly
 from pyTooling.MetaClasses    import ExtendedType
 
-from pyFindings               import InvalidValueError, ItemError
+from pyFindings               import ItemError
 from pyFindings.Model         import Effort, ItemId, Kind, Location, RolloutState, RolloutStatus, NextAction, \
                                      PipelineResult, Priority, QuestionStatus, Status, Timestamp
 
@@ -287,7 +287,7 @@ class TitledNode(Node):
 		Property to access the title: one line of at most :data:`MAXIMUM_TITLE_LENGTH` characters.
 
 		Assigning raises :exc:`ValueError` for ``None``, :exc:`TypeError` for a value not of type :class:`str`, and
-		:exc:`~pyFindings.InvalidValueError` for an empty title, a title of several lines or a too long title.
+		:exc:`ValueError` for an empty title, a title of several lines or a too long title.
 
 		:returns: The title.
 		"""
@@ -302,14 +302,14 @@ class TitledNode(Node):
 			ex.add_note(f"Got type '{getFullyQualifiedName(value)}'.")
 			raise ex
 		elif value.strip() == "":
-			raise InvalidValueError("Title is empty.")
+			raise ValueError("Title is empty.")
 		elif "\n" in value:
-			ex = InvalidValueError("Title has more than one line.")
+			ex = ValueError("Title has more than one line.")
 			ex.add_note(f"Got {value.count(chr(10)) + 1} lines: '{value}'.")
 			ex.add_note("Put details into the description.")
 			raise ex
 		elif len(value) > MAXIMUM_TITLE_LENGTH:
-			ex = InvalidValueError(f"Title is longer than {MAXIMUM_TITLE_LENGTH} characters.")
+			ex = ValueError(f"Title is longer than {MAXIMUM_TITLE_LENGTH} characters.")
 			ex.add_note(f"Got {len(value)} characters.")
 			ex.add_note("Put details into the description.")
 			raise ex
@@ -730,7 +730,7 @@ class Item(TitledNode):
 		"""
 		Property to access the code locations ``path[:line[-line]][@commit]``. Reading returns a copy.
 
-		Assigning raises :exc:`~pyFindings.InvalidValueError` for a value that isn't a :class:`~pyFindings.Model.Location`.
+		Assigning raises :exc:`ValueError` for a value that isn't a :class:`~pyFindings.Model.Location`.
 
 		:returns: The locations.
 		"""
@@ -1251,14 +1251,14 @@ class Question(Item):
 		"""
 		Recommend a proposal.
 
-		:param label:              The label.
-		:param reason:             Markdown text: why this proposal.
-		:raises ItemError:         If there is no such proposal, or it was withdrawn.
-		:raises InvalidValueError: If the reason is empty.
+		:param label:       The label.
+		:param reason:      Markdown text: why this proposal.
+		:raises ItemError:  If there is no such proposal, or it was withdrawn.
+		:raises ValueError: If the reason is empty.
 		"""
 		self._GetActiveProposal(label)
 		if reason is None or reason.strip() == "":
-			raise InvalidValueError("Recommendation without a reason.")
+			raise ValueError("Recommendation without a reason.")
 
 		self._Set("recommended", label)
 		self._Set("recommendation", reason)
@@ -1289,14 +1289,14 @@ class Question(Item):
 		"""
 		Record the answer and close the question as ``answered``.
 
-		:param chosen:             Optional, the label of the chosen proposal.
-		:param answer:             Optional, the Markdown answer.
-		:param answeredBy:         Who answered.
-		:raises InvalidValueError: If neither a proposal is chosen nor an answer is given.
-		:raises ItemError:         If the chosen proposal doesn't exist or was withdrawn.
+		:param chosen:      Optional, the label of the chosen proposal.
+		:param answer:      Optional, the Markdown answer.
+		:param answeredBy:  Who answered.
+		:raises ValueError: If neither a proposal is chosen nor an answer is given.
+		:raises ItemError:  If the chosen proposal doesn't exist or was withdrawn.
 		"""
 		if chosen is None and (answer is None or answer.strip() == ""):
-			ex = InvalidValueError("Answer without a chosen proposal and without a text.")
+			ex = ValueError("Answer without a chosen proposal and without a text.")
 			ex.add_note("Give --choose=LABEL, --answer=TEXT or both.")
 			raise ex
 
@@ -1565,14 +1565,14 @@ class RolloutTarget(Node):
 		"""
 		Add a CI run, or update the one with this URL; ``checked-at`` is set to now.
 
-		:param url:                The run's URL.
-		:param result:             The run's result; required for a new run.
-		:param nextAction:         Optional, what to do next.
-		:raises InvalidValueError: If a new run has no result.
+		:param url:         The run's URL.
+		:param result:      The run's result; required for a new run.
+		:param nextAction:  Optional, what to do next.
+		:raises ValueError: If a new run has no result.
 		"""
 		if (pipeline := next((pipeline for pipeline in self.Pipelines if pipeline.Url == url), None)) is None:
 			if result is None:
-				ex = InvalidValueError(f"Pipeline '{url}' is new and has no result.")
+				ex = ValueError(f"Pipeline '{url}' is new and has no result.")
 				ex.add_note("Give --result=RESULT.")
 				raise ex
 

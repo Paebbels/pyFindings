@@ -43,6 +43,10 @@ from pyTooling.MetaClasses import ExtendedType
 class GitWorkingCopy(metaclass=ExtendedType, slots=True):
 	"""
 	A git working copy: the directory holding ``.git``.
+
+	``.git`` is either the git directory itself, or - in a submodule and in a worktree added with ``git worktree add`` -
+	a file pointing to it: ``gitdir: ../.git/modules/lib``. A worktree's git directory holds only its ``HEAD``; the
+	branches, packed references and the configuration are in the *common* directory named by its ``commondir`` file.
 	"""
 
 	_directory: Path  #: The working copy's top directory.
@@ -107,14 +111,62 @@ class GitWorkingCopy(metaclass=ExtendedType, slots=True):
 		return self._directory.name
 
 	@readonly
+	def GitDirectory(self) -> Nullable[Path]:
+		"""
+		Read-only property returning the git directory: ``.git``, or the directory a ``.git`` file points to.
+
+		:returns: The git directory, or ``None`` if ``.git`` is neither a directory nor a file starting with ``gitdir:``.
+		"""
+		dotGit = self._directory / ".git"
+		if dotGit.is_dir():
+			return dotGit
+		elif not dotGit.is_file():
+			return None
+
+		try:
+			content = dotGit.read_text(encoding="utf-8").strip()
+		except OSError:
+			return None
+
+		if not content.startswith("gitdir:"):
+			return None
+
+		gitDirectory = Path(content[len("gitdir:"):].strip())
+		if not gitDirectory.is_absolute():
+			gitDirectory = self._directory / gitDirectory
+
+		return gitDirectory.resolve()
+
+	@readonly
+	def CommonDirectory(self) -> Nullable[Path]:
+		"""
+		Read-only property returning the git directory holding references and configuration.
+
+		That's the git directory itself, except in a worktree, whose ``commondir`` file names it.
+
+		:returns: The common git directory, or ``None`` if there's no git directory.
+		"""
+		if (gitDirectory := self.GitDirectory) is None:
+			return None
+
+		try:
+			commonDirectory = Path((gitDirectory / "commondir").read_text(encoding="utf-8").strip())
+		except OSError:
+			return gitDirectory
+
+		if not commonDirectory.is_absolute():
+			commonDirectory = gitDirectory / commonDirectory
+
+		return commonDirectory.resolve()
+
+	@readonly
 	def OriginUrl(self) -> Nullable[str]:
 		"""
-		Read-only property returning the URL of the ``origin`` remote from ``.git/config``.
+		Read-only property returning the URL of the ``origin`` remote from the git configuration.
 
 		:returns: The URL, or ``None``.
 		"""
-		config = self._directory / ".git" / "config"
-		if not config.is_file():
+		if (commonDirectory := self.CommonDirectory) is None or not (config := commonDirectory / "config").is_file():
 			return None
 
 		inOrigin = False
@@ -130,23 +182,25 @@ class GitWorkingCopy(metaclass=ExtendedType, slots=True):
 	@readonly
 	def HeadCommit(self) -> Nullable[str]:
 		"""
-		Read-only property returning the commit checked out in the working copy, from ``.git/HEAD``.
+		Read-only property returning the commit checked out in the working copy, from ``HEAD`` in the git directory.
 
-		A branch is resolved through ``.git/refs/heads`` or ``.git/packed-refs``.
+		A branch is resolved through ``refs/heads`` or ``packed-refs`` in the common directory.
 
 		:returns: The first 12 hex digits of the commit hash, or ``None`` if it can't be read.
 		"""
-		gitDirectory = self._directory / ".git"
+		if (gitDirectory := self.GitDirectory) is None or (commonDirectory := self.CommonDirectory) is None:
+			return None
+
 		try:
 			head = (gitDirectory / "HEAD").read_text(encoding="utf-8").strip()
 			if not head.startswith("ref: "):
 				return head[:12]
 
 			reference = head[5:]
-			if (referenceFile := gitDirectory / reference).is_file():
+			if (referenceFile := commonDirectory / reference).is_file():
 				return referenceFile.read_text(encoding="utf-8").strip()[:12]
 
-			for line in (gitDirectory / "packed-refs").read_text(encoding="utf-8").splitlines():
+			for line in (commonDirectory / "packed-refs").read_text(encoding="utf-8").splitlines():
 				commit, _, name = line.partition(" ")
 				if name == reference:
 					return commit[:12]

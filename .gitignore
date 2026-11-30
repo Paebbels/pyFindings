@@ -39,3 +39,4 @@ coverage.xml
 
 # Findings data directory used by tests and local runs
 /.findings/
+/doc/_extra/

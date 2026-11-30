@@ -3,7 +3,7 @@
 Workflows
 #########
 
-.. _WORKFLOWS:Questions:
+.. _WORKFLOWS/Questions:
 
 Questions
 *********
@@ -32,7 +32,7 @@ Questions exist so that nothing asked gets lost when a human skips it.
 
       findings answer VM-Q1 --choose=B --answer="B, but warn only once per unit."
 
-.. _WORKFLOWS:Pipelines:
+.. _WORKFLOWS/Pipelines:
 
 CI Pipelines
 ************
@@ -49,7 +49,7 @@ When Claude investigates a CI run for a todo or finding, it records the result a
 ``wait-for-release`` marks a run that needs an upstream release; the comment names it, and the todo goes to
 ``blocked``.
 
-.. _WORKFLOWS:CrossRepo:
+.. _WORKFLOWS/CrossRepo:
 
 Work across repositories
 ************************
@@ -63,14 +63,14 @@ repositories, e.g. raising a dependency everywhere:
    findings --repo=X add-todo --title="Apply pyTooling 8.1 to all requirements.txt files" \
             --related-id=T1 --related-id=VM2 --related-id=OS7
 
-.. _WORKFLOWS:Renumber:
+.. _WORKFLOWS/Renumber:
 
 Renumbering
 ***********
 
 After a while most numbers belong to closed items. ``renumber`` resets a repository's numbering:
 
-1. Closed items move, unchanged, to ``<repo>.archive.yaml``.
+1. Closed items move, unchanged, to :file:`<repo>.archive.yaml`.
 2. Open items get new numbers 1, 2, 3 ... in their current order; findings and todos share one sequence, questions
    have their own.
 3. ``related-ids`` in every database are rewritten; references to archived items are removed.

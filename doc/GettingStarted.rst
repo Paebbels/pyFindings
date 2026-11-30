@@ -3,7 +3,7 @@
 Getting Started
 ###############
 
-1. Create the data directory in the workspace root. ``findings`` finds the nearest ``.findings`` folder in the current
+1. Create the data directory in the workspace root. :program:`findings` finds the nearest :file:`.findings` folder in the current
    directory or one of its parents, like git finds ``.git``; ``$FINDINGS_DIR`` or ``--dir`` select another one.
 
    .. code-block:: bash

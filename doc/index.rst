@@ -1,18 +1,14 @@
-.. include:: shields.inc
+.. shields::
+   :github:                Paebbels/pyFindings
+   :pypi:                  pyFindings
+   :source-license:        github:LICENSE.md
+   :documentation-license: CC-BY-4.0 github:doc/Doc-License.rst
+   :github-action:         Pipeline.yml@main
+   :documentation:         github-pages
 
-.. raw:: latex
-
-   \part{Introduction}
-
-.. only:: html
-
-   |  |SHIELD:svg:pyFindings-github| |SHIELD:svg:pyFindings-src-license| |SHIELD:svg:pyFindings-ghp-doc| |SHIELD:svg:pyFindings-doc-license|
-   |  |SHIELD:svg:pyFindings-gha-test|
-
-.. only:: latex
-
-   |SHIELD:png:pyFindings-github| |SHIELD:png:pyFindings-src-license| |SHIELD:png:pyFindings-ghp-doc| |SHIELD:png:pyFindings-doc-license|
-   |SHIELD:png:pyFindings-gha-test|
+   github, src-license, ghp-doc, doc-license
+   pypi-tag, pypi-status, pypi-python
+   github-action
 
 The pyFindings Documentation
 ############################
@@ -26,7 +22,7 @@ Main Goals
 **********
 
 AI agents like Claude Code notice more than they can act on in one task: a bug next to the code they change, work
-to do later, a design decision they need from a human. ``findings`` gives them, and the humans working with them, a
+to do later, a design decision they need from a human. :program:`findings` gives them, and the humans working with them, a
 small local database for exactly that - one YAML file per git repository, readable and queryable with any YAML tool.
 
 * **Findings** record what *is*: bugs, risks, smells, inconsistencies.
@@ -52,7 +48,7 @@ Contributors
 License
 *******
 
-This Python package (source code) is licensed under :ref:`Apache License 2.0 <SRCLICENSE>`. |br|
+This Python package (source code) is licensed under :ref:`Apache License 2.0 <CODELICENSE>`. |br|
 The accompanying documentation is licensed under :ref:`Creative Commons - Attribution 4.0 (CC-BY 4.0) <DOCLICENSE>`.
 
 
@@ -85,6 +81,7 @@ The accompanying documentation is licensed under :ref:`Creative Commons - Attrib
    :caption: References and Reports
    :hidden:
 
+   Schemas/index
    Python Class Reference <pyFindings/pyFindings>
    unittests/index
    coverage/index

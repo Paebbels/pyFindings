@@ -109,6 +109,17 @@ html_theme_options = {
 
 html_static_path = ["_static"]
 
+# Files served verbatim at the root of the published documentation, so a schema has a stable URL - its '$id' - that
+# doesn't move when the documentation's page structure does. Every schema the package ships is served under
+# 'Schemas/', the schema URL prefix, next to the pages describing them.
+html_extra_path = ["_extra"]
+
+_resourceDirectory = ROOT / f"../{directoryName}/Resources"
+_schemaDirectory =   ROOT / "_extra/Schemas"
+_schemaDirectory.mkdir(parents=True, exist_ok=True)
+for _schemaFile in _resourceDirectory.glob("*.schema.json"):
+	_schemaFile.copy(_schemaDirectory / _schemaFile.name)
+
 htmlhelp_basename = f"{project}Doc"
 
 html_last_updated_fmt = "%d.%m.%Y"

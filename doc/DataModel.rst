@@ -55,7 +55,7 @@ ID                      Kind                                        Counter
 ``VM-Q15``              question                                    ``next-number.question``, separate
 ======================  ==========================================  ==========================================
 
-Numbers are never reused, except after an explicit ``renumber`` (see :ref:`WORKFLOWS:Renumber`).
+Numbers are never reused, except after an explicit ``renumber`` (see :ref:`WORKFLOWS/Renumber`).
 
 Fields
 ******

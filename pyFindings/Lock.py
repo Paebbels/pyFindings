@@ -34,7 +34,7 @@ An exclusive lock on a file, shared by cooperating processes, with a timeout.
 The standard library offers the operating system's lock (:func:`fcntl.flock`), which either blocks forever or fails
 at once. :class:`FileLock` adds what a command line program needs: wait for another process, but not forever.
 
-Written in pyTooling's style, so it can move there later (see the issue draft "Add a file lock with a timeout").
+Written in pyTooling's style, so it can move there later (see :gh:`pyTooling#765 <pyTooling/pyTooling/issues/765>`).
 Missing up to pyTooling 10.3.0; remove this module once the minimum pyTooling version provides it.
 
 .. note::

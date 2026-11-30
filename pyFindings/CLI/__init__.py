@@ -134,7 +134,7 @@ class Application(
 		super().__init__(Mode.TextToStdOut_ErrorsToStdErr)
 
 		# WORKAROUND: for pyTooling <= 10.3.0 (current release); remove it once the minimum version in pyproject.toml
-		#   includes the fix of issue draft "TerminalUI: no colors when the output isn't a terminal".
+		#   includes the fix of https://github.com/pyTooling/pyTooling/issues/766.
 		# TerminalApplication writes ANSI color codes into pipes and files, too. Agents read the output as text, so
 		# colors stay off there.
 		if not (self._stdout.isatty() and self._stderr.isatty()):
@@ -159,8 +159,8 @@ class Application(
 
 		.. admonition:: Workaround for pyTooling <= 10.3.0
 
-		   Remove this method once the minimum pyTooling version includes the fix of issue draft "TerminalUI: no colors
-		   when the output isn't a terminal".
+		   Remove this method once the minimum pyTooling version includes the fix of
+		   :gh:`pyTooling#766 <pyTooling/pyTooling/issues/766>`.
 
 		:param width: Optional, number of characters of the lines; ``0`` uses the terminal's width. Default: ``80``.
 		"""
@@ -182,8 +182,8 @@ class Application(
 
 		.. admonition:: Workaround for pyTooling <= 10.3.0
 
-		   Use the inherited method's argument parsing once the minimum pyTooling version includes the fix of issue draft
-		   "Attributes.ArgParse: Run ignores unknown arguments".
+		   Use the inherited method's argument parsing once the minimum pyTooling version includes the fix of
+		   :gh:`pyTooling#764 <pyTooling/pyTooling/issues/764>`.
 
 		The data model reports a value it doesn't accept - a title of several lines, an unknown status - as
 		:exc:`ValueError`. Here, at the user interface, such an error becomes an :exc:`~pyFindings.InvalidValueError`

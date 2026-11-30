@@ -565,7 +565,7 @@ class RepositoryIndex(YAMLFile):
 @export
 class Database(YAMLFile):
 	"""
-	``<repo>.findings.yaml``: the findings, todos and questions of one repository.
+	``<repo>.findings.yaml``: the findings, todos, questions and rollouts of one repository.
 	"""
 
 	SCHEMA_FILES: ClassVar[dict[SemanticVersion, Path]] = {
@@ -629,9 +629,9 @@ class Database(YAMLFile):
 		Return the next number of a sequence.
 
 		:param counter: The sequence.
-		:returns:       The number the next ID gets.
+		:returns:       The number the next ID gets; ``1`` if the file has no counter for the sequence yet.
 		"""
-		return int(self._root["next-number"][counter.value])
+		return int(self._root["next-number"].get(counter.value, 1))
 
 	def SetNextNumber(self, counter: Counter, number: int) -> None:
 		"""

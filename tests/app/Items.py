@@ -45,7 +45,7 @@ class Create(FindingsTestcase):
 		self.assertEqual("VM1", self.Ok("add-finding", "--repo=VM", "--title=A finding"))
 		self.assertEqual("VM2", self.Ok("add-todo", "--repo=VM", "--title=A todo"))
 		self.assertEqual("VM-Q1", self.Ok("add-question", "--repo=VM", "--title=A question?"))
-		self.assertEqual({"finding": 3, "question": 2}, dict(self.Data("pyVHDLModel")["next-number"]))
+		self.assertEqual({"finding": 3, "question": 2, "rollout": 1}, dict(self.Data("pyVHDLModel")["next-number"]))
 
 	def test_Fields(self) -> None:
 		"""Every option ends up in the file; a description from stdin is written as a ``|`` block."""

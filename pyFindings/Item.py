@@ -51,8 +51,8 @@ from pyTooling.Decorators     import export, readonly
 from pyTooling.MetaClasses    import ExtendedType
 
 from pyFindings               import InvalidValueError, ItemError
-from pyFindings.Model         import Effort, ItemId, Kind, Location, NextAction, PipelineResult, Priority, QuestionStatus, \
-                                     Status, Timestamp
+from pyFindings.Model         import Effort, ItemId, Kind, Location, RolloutState, RolloutStatus, NextAction, \
+                                     PipelineResult, Priority, QuestionStatus, Status, Timestamp
 
 if TYPE_CHECKING:
 	from pyFindings.Database    import YAMLFile
@@ -428,7 +428,7 @@ class Pipeline(Node):
 		nextAction: Nullable[NextAction] = None,
 		comment:    Nullable[str] = None,
 		*,
-		parent:     Nullable["WorkItem"] = None
+		parent:     Nullable["WorkItem | RolloutTarget"] = None
 	) -> None:
 		"""
 		Initializes a pipeline run, checked now.
@@ -437,7 +437,7 @@ class Pipeline(Node):
 		:param result:      The run's result.
 		:param nextAction:  Optional, what to do next.
 		:param comment:     Optional, Markdown comment: what was found.
-		:param parent:      Optional, the finding or todo.
+		:param parent:      Optional, the finding, todo or rollout target.
 		:raises ValueError: If parameter 'url' is None.
 		:raises TypeError:  If parameter 'url' is not of type :class:`str`.
 		:raises ValueError: If parameter 'url' is empty.
@@ -546,7 +546,7 @@ class Item(TitledNode):
 	KIND: ClassVar[Kind]  #: The kind of the item, set by each derived class.
 
 	_KEY_ORDER: ClassVar[tuple[str, ...]] = (
-		"id", "title", "status", "priority", "effort", "labels", "description",
+		"id", "title", "status", "priority", "effort", "labels", "description", "repositories",
 		"proposals", "recommended", "recommendation", "chosen", "answer", "answered-at", "answered-by",
 		"locations", "pipelines", "related-ids", "related-issues", "related-pullrequests",
 		"created-at", "created-by", "last-updated-at", "last-asked-at", "ask-count",
@@ -1427,10 +1427,316 @@ class Question(Item):
 		return parts
 
 
+@export
+class RolloutTarget(Node):
+	"""
+	A repository a rollout applies to: its state, branch, pull request and the CI runs investigated for it.
+	"""
+
+	_KEY_ORDER:     ClassVar[tuple[str, ...]] = ("state", "branch", "pull-request", "pipelines", "comment", "updated-at")  #: Order of the keys.
+	_MARKDOWN_KEYS: ClassVar[frozenset[str]] = frozenset({"comment"})                                                     #: Markdown keys.
+
+	_prefix: str  #: The repository's prefix, the target's key in the rollout's ``repositories``.
+
+	def __init__(self, prefix: str, *, parent: Nullable["Rollout"] = None) -> None:
+		"""
+		Initializes a target in state ``pending``.
+
+		:param prefix:      The repository's prefix.
+		:param parent:      Optional, the rollout.
+		:raises ValueError: If parameter 'prefix' is None.
+		:raises TypeError:  If parameter 'prefix' is not of type :class:`str`.
+		"""
+		super().__init__(parent=parent)
+
+		if prefix is None:
+			raise ValueError("Parameter 'prefix' is None.")
+		elif not isinstance(prefix, str):
+			ex = TypeError("Parameter 'prefix' is not of type 'str'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(prefix)}'.")
+			raise ex
+
+		self._prefix = prefix
+		self.State =   RolloutState.Pending
+
+	@classmethod
+	def ParseTarget(cls, prefix: str, node: CommentedMap, *, parent: Nullable["Rollout"] = None) -> Self:
+		"""
+		Wrap the mapping of a rollout target loaded from a file.
+
+		:param prefix: The repository's prefix.
+		:param node:   The mapping.
+		:param parent: Optional, the rollout.
+		:returns:      The target.
+		"""
+		target = cls.Parse(node, parent=parent)
+		target._prefix = prefix
+
+		return target
+
+	@readonly
+	def Prefix(self) -> str:
+		"""
+		Read-only property to access the repository's prefix (:attr:`_prefix`).
+
+		:returns: The prefix.
+		"""
+		return self._prefix
+
+	@property
+	def State(self) -> RolloutState:
+		"""
+		Property to access the rollout's state in this repository. Assigning records when it changed (``updated-at``).
+
+		:returns: The state.
+		"""
+		return RolloutState(str(self._node["state"]))
+
+	@State.setter
+	def State(self, value: RolloutState) -> None:
+		if value is None:
+			raise ValueError("Parameter 'state' is None.")
+		elif not isinstance(value, RolloutState):
+			ex = TypeError("Parameter 'state' is not of type 'RolloutState'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(value)}'.")
+			raise ex
+
+		self._Set("state", value.value)
+		self._Set("updated-at", Timestamp.Now())
+
+	@property
+	def Branch(self) -> Nullable[str]:
+		"""
+		Property to access the branch the change is made on. Assigning ``None`` removes it.
+
+		:returns: The branch name, or ``None``.
+		"""
+		return self._GetString("branch")
+
+	@Branch.setter
+	def Branch(self, value: Nullable[str]) -> None:
+		self._Set("branch", value)
+
+	@property
+	def PullRequest(self) -> Nullable[str]:
+		"""
+		Property to access the pull request: ``#12``, ``owner/repo#12`` or a URL. Assigning ``None`` removes it.
+
+		:returns: The pull request, or ``None``.
+		"""
+		return self._GetString("pull-request")
+
+	@PullRequest.setter
+	def PullRequest(self, value: Nullable[str]) -> None:
+		self._Set("pull-request", value)
+
+	@property
+	def Comment(self) -> Nullable[str]:
+		"""
+		Property to access the Markdown comment. Assigning ``None`` or a blank text removes it.
+
+		:returns: The comment, or ``None``.
+		"""
+		return self._GetString("comment")
+
+	@Comment.setter
+	def Comment(self, value: Nullable[str]) -> None:
+		self._Set("comment", value)
+
+	@readonly
+	def UpdatedAt(self) -> str:
+		"""
+		Read-only property to access when the state last changed.
+
+		:returns: The timestamp.
+		"""
+		return str(self._node["updated-at"])
+
+	@readonly
+	def Pipelines(self) -> list[Pipeline]:
+		"""
+		Read-only property returning the CI runs investigated in this repository.
+
+		:returns: The pipeline runs, in the file's order.
+		"""
+		return [Pipeline.Parse(node, parent=self) for node in self._node.get("pipelines") or ()]
+
+	def SetPipeline(self, url: str, result: Nullable[PipelineResult], nextAction: Nullable[NextAction] = None) -> None:
+		"""
+		Add a CI run, or update the one with this URL; ``checked-at`` is set to now.
+
+		:param url:                The run's URL.
+		:param result:             The run's result; required for a new run.
+		:param nextAction:         Optional, what to do next.
+		:raises InvalidValueError: If a new run has no result.
+		"""
+		if (pipeline := next((pipeline for pipeline in self.Pipelines if pipeline.Url == url), None)) is None:
+			if result is None:
+				ex = InvalidValueError(f"Pipeline '{url}' is new and has no result.")
+				ex.add_note("Give --result=RESULT.")
+				raise ex
+
+			pipeline = Pipeline(url, result, nextAction, parent=self)
+			self._Set("pipelines", [*(self._node.get("pipelines") or ()), pipeline.YAMLNode])
+		else:
+			if result is not None:
+				pipeline.Result = result
+			if nextAction is not None:
+				pipeline.NextAction = nextAction
+			pipeline.MarkChecked()
+
+
+@export
+class Rollout(EstimatedItem):
+	"""
+	A change applied to several repositories, e.g. a new pipeline version or a renamed API, tracked per repository.
+
+	The rollout's status follows its repositories: it becomes ``ongoing`` when the first repository leaves ``pending``,
+	and ``finished`` when the change is merged everywhere. ``paused`` is set by hand.
+	"""
+
+	KIND: ClassVar[Kind] = Kind.Rollout  #: Kind of the item.
+
+	@readonly
+	def Targets(self) -> dict[str, RolloutTarget]:
+		"""
+		Read-only property returning the repositories the rollout applies to.
+
+		:returns: The targets by repository prefix, in the file's order.
+		"""
+		return {
+			str(prefix): RolloutTarget.ParseTarget(str(prefix), node, parent=self)
+			for prefix, node in (self._node.get("repositories") or {}).items()
+		}
+
+	def GetTarget(self, prefix: str) -> RolloutTarget:
+		"""
+		Return the target of a repository.
+
+		:param prefix:     The repository's prefix.
+		:returns:          The target.
+		:raises ItemError: If the rollout doesn't apply to the repository.
+		"""
+		if (target := self.Targets.get(prefix)) is None:
+			ex = ItemError(f"{self.Id} doesn't apply to repository '{prefix}'.")
+			ex.add_note(f"It applies to: {', '.join(self.Targets) or 'none'}. Add it with: findings add-target {self.Id} {prefix}")
+			raise ex
+
+		return target
+
+	def AddTarget(self, prefix: str) -> RolloutTarget:
+		"""
+		Add a repository in state ``pending``.
+
+		:param prefix:     The repository's prefix.
+		:returns:          The new target.
+		:raises ItemError: If the rollout applies to the repository already.
+		"""
+		repositories = self._node.get("repositories") or CommentedMap()
+		if prefix in repositories:
+			raise ItemError(f"{self.Id} applies to repository '{prefix}' already.")
+
+		target = RolloutTarget(prefix, parent=self)
+		repositories[prefix] = target.YAMLNode
+		self._Set("repositories", repositories)
+		self.UpdateStatus()
+
+		return target
+
+	def RemoveTarget(self, prefix: str) -> None:
+		"""
+		Remove a repository.
+
+		:param prefix:     The repository's prefix.
+		:raises ItemError: If the rollout doesn't apply to the repository.
+		"""
+		self.GetTarget(prefix)
+		repositories = self._node["repositories"]
+		del repositories[prefix]
+		self._Set("repositories", repositories)
+		self.UpdateStatus()
+
+	@readonly
+	def Progress(self) -> tuple[int, int]:
+		"""
+		Read-only property returning how far the rollout is.
+
+		:returns: Number of repositories in state ``pr-merged``, and number of repositories.
+		"""
+		targets = self.Targets.values()
+
+		return sum(1 for target in targets if target.State is RolloutState.PullRequestMerged), len(targets)
+
+	def UpdateStatus(self) -> None:
+		"""
+		Derive the rollout's status from its repositories.
+
+		* ``not-started`` becomes ``ongoing`` when a repository leaves ``pending``,
+		* ``not-started``, ``ongoing`` and ``paused`` become ``finished`` when every repository is merged,
+		* ``finished`` becomes ``ongoing`` again when a repository isn't merged any more, or one is added.
+		"""
+		merged, total = self.Progress
+		states = {target.State for target in self.Targets.values()}
+		status: Status = self.Status
+		newStatus: Status
+		if total > 0 and merged == total:
+			newStatus = RolloutStatus.Finished
+		elif status is RolloutStatus.Finished or (status is RolloutStatus.NotStarted and states - {RolloutState.Pending}):
+			newStatus = RolloutStatus.Ongoing
+		else:
+			newStatus = status
+
+		if newStatus is not status:
+			self.Status = newStatus
+
+	def RewriteIds(self, rewriter: "IdRewriter", dryRun: bool) -> bool:
+		"""
+		Rewrite IDs as :meth:`Item.RewriteIds` does, and in the targets' comments.
+
+		:param rewriter: The rewriter.
+		:param dryRun:   If ``True``, only report whether something would change.
+		:returns:        ``True``, if the rollout changes.
+		"""
+		changed = super().RewriteIds(rewriter, dryRun)
+		for target in self.Targets.values():
+			changed |= target._RewriteText("comment", rewriter, dryRun)
+
+		return changed
+
+	def _MarkdownFacts(self) -> list[str]:
+		"""
+		Return the facts shown below the heading, including the progress.
+
+		:returns: The facts.
+		"""
+		merged, total = self.Progress
+
+		return [*super()._MarkdownFacts(), f"{merged}/{total} merged"]
+
+	def _MarkdownParts(self) -> list[str]:
+		"""
+		Return the paragraphs of :meth:`ToMarkdown`, including a table of the repositories.
+
+		:returns: The paragraphs.
+		"""
+		parts = super()._MarkdownParts()
+		if targets := self.Targets:
+			lines = ["| Repository | State | Branch | Pull request | Pipelines |", "|---|---|---|---|---|"]
+			for prefix, target in targets.items():
+				pipelines = ", ".join(f"{pipeline.Result}: {pipeline.Url}" for pipeline in target.Pipelines)
+				lines.append(f"| {prefix} | {target.State} | {target.Branch or ''} | {target.PullRequest or ''} | {pipelines} |")
+			parts.append("\n".join(lines))
+		if (references := self._MarkdownReferences()) is not None:
+			parts.append(references)
+
+		return parts
+
+
 ITEM_CLASSES: dict[Kind, type[Item]] = {
 	Kind.Finding:  Finding,
 	Kind.Todo:     Todo,
 	Kind.Question: Question,
+	Kind.Rollout:  Rollout,
 }
 """Item class per kind."""
 

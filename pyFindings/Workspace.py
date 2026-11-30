@@ -48,10 +48,10 @@ from pyFindings            import DataDirectoryError, InvalidValueError, ItemErr
 from pyFindings.Database   import ARCHIVE_SUFFIX, DATABASE_SUFFIX, INDEX_FILE_NAME, Archive, Database, Repository, \
                                   RepositoryIndex, YAMLFile
 from pyFindings.Git        import GitWorkingCopy
-from pyFindings.Item       import ITEM_CLASSES, EstimatedItem, IdRewriter, Item, Pipeline, Question, WorkItem
+from pyFindings.Item       import ITEM_CLASSES, EstimatedItem, IdRewriter, Item, Pipeline, Question, Rollout, WorkItem
 from pyFindings.Lock       import FileLock, FileLockError
-from pyFindings.Model      import PREFIX_PATTERN, REPOSITORY_NAME_PATTERN, Counter, Effort, ItemId, Kind, Location, NextAction, \
-                                  PipelineResult, Priority, Status, Timestamp
+from pyFindings.Model      import PREFIX_PATTERN, REPOSITORY_NAME_PATTERN, Counter, Effort, ItemId, Kind, Location, \
+                                  NextAction, PipelineResult, Priority, RolloutState, Status, Timestamp
 from pyFindings.Validation import Validator
 
 
@@ -678,6 +678,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		proposals:    Nullable[Iterable[str]] = None,
 		author:       Nullable[str] = None,
 		effort:       Nullable[Effort] = None,
+		targets:      Nullable[Iterable[str]] = None,
 	) -> Item:
 		"""
 		Create a finding, todo or question.
@@ -697,6 +698,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:param proposals:          Optional, titles of proposals (questions only); labelled A, B, C ...
 		:param author:             Optional, ``created-by``. Default: the workspace's :attr:`Author`.
 		:param effort:             Optional, estimated effort (findings, todos and rollouts).
+		:param targets:            Optional, prefixes of the repositories a rollout applies to (rollouts only).
 		:returns:                  The new item.
 		:raises ValueError:        If parameter 'database' is None.
 		:raises TypeError:         If parameter 'database' is not of type :class:`~pyFindings.Database.Database`.
@@ -704,6 +706,8 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:raises TypeError:         If parameter 'kind' is not of type :class:`~pyFindings.Model.Kind`.
 		:raises InvalidValueError: If proposals are given for a finding or todo.
 		:raises InvalidValueError: If an effort is given for a question.
+		:raises InvalidValueError: If target repositories are given for another kind than a rollout.
+		:raises RepositoryError:   If a target repository isn't registered.
 		"""
 		if database is None:
 			raise ValueError("Parameter 'database' is None.")
@@ -737,6 +741,15 @@ class Workspace(metaclass=ExtendedType, slots=True):
 				raise InvalidValueError(f"A {kind} has no effort estimate.")
 
 			item.Effort = effort
+		if targets is not None:
+			targetList = list(targets)
+			if targetList and not isinstance(item, Rollout):
+				raise InvalidValueError(f"A {kind} applies to no repositories; only rollouts do.")
+
+			for prefix in targetList:
+				self.DatabaseOfPrefix(prefix)
+				assert isinstance(item, Rollout)
+				item.AddTarget(prefix)
 
 		database.AddItem(item)
 		self._Relate(item.Id, relatedIdList, add=True)
@@ -1063,6 +1076,101 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		item = self._LocateWorkItem(itemId)
 		item.RemovePipeline(url)
 		item.Touch()
+
+	# --- rollouts ------------------------------------------------------------------------------------------------------
+
+	def _LocateRollout(self, itemId: ItemId) -> Rollout:
+		"""
+		Find a rollout.
+
+		:param itemId:     The ID.
+		:returns:          The rollout.
+		:raises ItemError: If the item doesn't exist or isn't a rollout.
+		"""
+		rollout = self._LocateKind(itemId, Rollout, "rollout")
+		assert isinstance(rollout, Rollout)
+
+		return rollout
+
+	def AddTargets(self, rolloutId: ItemId, prefixes: Iterable[str]) -> None:
+		"""
+		Add repositories to a rollout, in state ``pending``.
+
+		:param rolloutId:        The rollout.
+		:param prefixes:         The repositories' prefixes.
+		:raises RepositoryError: If a repository isn't registered.
+		:raises ItemError:       If the rollout applies to a repository already.
+		"""
+		rollout = self._LocateRollout(rolloutId)
+		for prefix in prefixes:
+			self.DatabaseOfPrefix(prefix)
+			rollout.AddTarget(prefix)
+		rollout.Touch()
+
+	def RemoveTarget(self, rolloutId: ItemId, prefix: str) -> None:
+		"""
+		Remove a repository from a rollout.
+
+		:param rolloutId:  The rollout.
+		:param prefix:     The repository's prefix.
+		:raises ItemError: If the rollout doesn't apply to the repository.
+		"""
+		rollout = self._LocateRollout(rolloutId)
+		rollout.RemoveTarget(prefix)
+		rollout.Touch()
+
+	def UpdateTarget(
+		self,
+		rolloutId:      ItemId,
+		prefix:         str,
+		state:          Nullable[RolloutState] = None,
+		branch:         Nullable[str] = None,
+		pullRequest:    Nullable[str] = None,
+		comment:        Nullable[str] = None,
+		pipelineUrl:    Nullable[str] = None,
+		pipelineResult: Nullable[PipelineResult] = None,
+		nextAction:     Nullable[NextAction] = None
+	) -> Rollout:
+		"""
+		Change a rollout in one repository; only given values change. The rollout's status follows (see
+		:meth:`~pyFindings.Item.Rollout.UpdateStatus`).
+
+		:param rolloutId:          The rollout.
+		:param prefix:             The repository's prefix.
+		:param state:              Optional, the new state.
+		:param branch:             Optional, the branch the change is made on.
+		:param pullRequest:        Optional, the pull request.
+		:param comment:            Optional, Markdown comment; an empty text removes it.
+		:param pipelineUrl:        Optional, URL of a CI run to add or update.
+		:param pipelineResult:     Optional, the run's result; required for a new run.
+		:param nextAction:         Optional, what to do next about the run.
+		:returns:                  The rollout.
+		:raises ItemError:         If the rollout doesn't apply to the repository.
+		:raises InvalidValueError: If a result or next action is given without a pipeline URL.
+		"""
+		rollout = self._LocateRollout(rolloutId)
+		target = rollout.GetTarget(prefix)
+		if branch is not None:
+			target.Branch = branch
+		if pullRequest is not None:
+			target.PullRequest = pullRequest
+			if state is None and target.State in (RolloutState.Pending, RolloutState.OnHold):
+				state = RolloutState.PullRequestCreated
+		if comment is not None:
+			target.Comment = comment
+		if pipelineUrl is not None:
+			target.SetPipeline(pipelineUrl, pipelineResult, nextAction)
+		elif pipelineResult is not None or nextAction is not None:
+			ex = InvalidValueError("A pipeline result or next action needs the pipeline's URL.")
+			ex.add_note("Give --pipeline=URL.")
+			raise ex
+		if state is not None:
+			target.State = state
+
+		rollout.UpdateStatus()
+		rollout.Touch()
+
+		return rollout
 
 	# --- renumbering ---------------------------------------------------------------------------------------------------
 

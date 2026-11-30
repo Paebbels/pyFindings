@@ -65,7 +65,7 @@ class Renumbering(FindingsTestcase):
 		database = self.Data("pyTooling")
 		self.assertEqual(["T1", "T2", "T3"], [item["id"] for item in database["todos"]])
 		self.assertEqual([], list(database["findings"]))
-		self.assertEqual({"finding": 4, "question": 1}, dict(database["next-number"]))
+		self.assertEqual({"finding": 4, "question": 1, "rollout": 1}, dict(database["next-number"]))
 
 		after = database["todos"][2]
 		self.assertRegex(after["title"], r"^After T4 \(archived \d{4}-\d{2}-\d{2}\) and T2$")

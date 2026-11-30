@@ -65,9 +65,10 @@ from pyFindings.ArgParse                      import LongValuedFlagList
 from pyFindings.Database                      import Archive, Database, RepositoryIndex, YAMLFile
 from pyFindings.Formatting                    import OutputFormat, TextTable
 from pyFindings.Git                           import GitWorkingCopy
-from pyFindings.Item                          import Item, Question, WorkItem
+from pyFindings.Item                          import Item, Question, Rollout, WorkItem
 from pyFindings.Model                         import Effort, FindingStatus, ItemId, Kind, NextAction, PipelineResult, \
-                                                     Priority, QuestionStatus, Status, Timestamp, TodoStatus
+                                                     Priority, QuestionStatus, RolloutState, RolloutStatus, Status, \
+                                                     Timestamp, TodoStatus
 from pyFindings.Workspace                     import Workspace
 
 
@@ -633,13 +634,14 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	# --- create ----------------------------------------------------------------------------------------------------------
 
-	def _Add(self, args: Namespace, kind: Kind, proposals: Nullable[Sequence[str]] = None) -> None:
+	def _Add(self, args: Namespace, kind: Kind, proposals: Nullable[Sequence[str]] = None, targets: Nullable[Sequence[str]] = None) -> None:
 		"""
 		Create an item from the ``add-*`` options and write its ID.
 
 		:param args:      Parsed arguments.
 		:param kind:      Kind of the new item.
 		:param proposals: Optional, proposal titles (questions only).
+		:param targets:   Optional, repositories a rollout applies to (rollouts only).
 		"""
 		workspace = self._Workspace(args)
 		description = self._Text(args, "description")
@@ -660,6 +662,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 			proposals=proposals,
 			author=args.by,
 			effort=Effort.Parse(args.effort),
+			targets=targets,
 		))
 		self.WriteResult(str(item.Id))
 
@@ -693,6 +696,17 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param args: Parsed arguments.
 		"""
 		self._Add(args, Kind.Question, args.proposals)
+
+	@CommandHandler("add-rollout", help="Record a rollout: a change applied to several repositories.")
+	@ItemOptions
+	@LongValuedFlagList("--target", dest="targets", metaName="PREFIX", help="Repository the rollout applies to; repeat for more.")
+	def HandleAddRollout(self, args: Namespace) -> None:
+		"""
+		Handle program calls with command ``add-rollout``, optionally with its repositories.
+
+		:param args: Parsed arguments.
+		"""
+		self._Add(args, Kind.Rollout, targets=args.targets)
 
 	# --- read ------------------------------------------------------------------------------------------------------------
 
@@ -1265,6 +1279,99 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		workspace = self._Workspace(args)
 		workspace.Change(lambda: workspace.RemovePipeline(itemId, args.url))
 		self.WriteResult(str(itemId))
+
+	# --- rollouts ------------------------------------------------------------------------------------------------------
+
+	@CommandHandler("rollouts", help="List open rollouts with their progress.")
+	@RepoOptions
+	@LongFlag("--all-repos", dest="all_repos", help="All registered repositories.")
+	@LongFlag("--all", dest="all", help="Include finished rollouts.")
+	@FormatOption((OutputFormat.Table, OutputFormat.Ids, OutputFormat.JSON, OutputFormat.YAML, OutputFormat.Markdown))
+	def HandleRollouts(self, args: Namespace) -> None:
+		"""
+		Handle program calls with command ``rollouts``: one row per rollout with its progress.
+
+		:param args: Parsed arguments.
+		"""
+		outputFormat = self._Format(args, (OutputFormat.Table, OutputFormat.Ids, OutputFormat.JSON, OutputFormat.YAML, OutputFormat.Markdown))
+		workspace = self._Workspace(args)
+		rollouts: list[Rollout] = []
+		for database in self._Selected(workspace, args):
+			for item in database.Items((Kind.Rollout, )):
+				assert isinstance(item, Rollout)
+				if args.all or not item.IsClosed:
+					rollouts.append(item)
+		rollouts.sort(key=lambda rollout: (-rollout.Priority.Rank, rollout.Id.SortKey))
+
+		if outputFormat is not OutputFormat.Table:
+			self._WriteItems(rollouts, outputFormat)
+			return
+
+		table = TextTable("ID", "STATUS", "MERGED", "PENDING", "TITLE")
+		for rollout in rollouts:
+			merged, total = rollout.Progress
+			pending = ", ".join(prefix for prefix, target in rollout.Targets.items() if target.State is not RolloutState.PullRequestMerged)
+			table.AddRow(str(rollout.Id), str(rollout.Status), f"{merged}/{total}", pending or "-", rollout.Title)
+		self.WriteResult(str(table) if len(table) > 0 else "(no rollouts)")
+
+	@CommandHandler("add-target", help="Add repositories to a rollout.")
+	@DirOption
+	@StringArgument("id", "RID", help="The rollout.")
+	@StringListArgument("prefixes", "PREFIX", help="Prefixes of the repositories.")
+	def HandleAddTarget(self, args: Namespace) -> None:
+		"""
+		Handle program calls with command ``add-target``.
+
+		:param args: Parsed arguments.
+		"""
+		rolloutId = ItemId.Parse(args.id)
+		workspace = self._Workspace(args)
+		workspace.Change(lambda: workspace.AddTargets(rolloutId, args.prefixes))
+		self.WriteResult(f"{rolloutId} {' '.join(args.prefixes)}")
+
+	@CommandHandler("remove-target", help="Remove a repository from a rollout.")
+	@DirOption
+	@StringArgument("id", "RID", help="The rollout.")
+	@StringArgument("prefix", "PREFIX", help="Prefix of the repository.")
+	def HandleRemoveTarget(self, args: Namespace) -> None:
+		"""
+		Handle program calls with command ``remove-target``.
+
+		:param args: Parsed arguments.
+		"""
+		rolloutId = ItemId.Parse(args.id)
+		workspace = self._Workspace(args)
+		workspace.Change(lambda: workspace.RemoveTarget(rolloutId, args.prefix))
+		self.WriteResult(f"{rolloutId} {args.prefix}")
+
+	@CommandHandler("update-target", help="Record a rollout's progress in one repository.")
+	@DirOption
+	@StringArgument("id", "RID", help="The rollout.")
+	@StringArgument("prefix", "PREFIX", help="Prefix of the repository.")
+	@LongValuedFlag("--state", dest="state", metaName="|".join(RolloutState), optional=True, help="New state; --pr implies pr-created.")
+	@LongValuedFlag("--branch", dest="branch", metaName="BRANCH", optional=True, help="Branch the change is made on.")
+	@LongValuedFlag("--pr", dest="pull_request", metaName="REF", optional=True, help="Pull request ('#12', 'owner/repo#12' or URL).")
+	@LongValuedFlag("--pipeline", dest="pipeline", metaName="URL", optional=True, help="CI run to add or update.")
+	@LongValuedFlag("--result", dest="result", metaName="RESULT", optional=True, help=f"Result of the CI run: {', '.join(PipelineResult)}.")
+	@LongValuedFlag("--next-action", dest="next_action", metaName="ACTION", optional=True, help=f"Next action for the CI run: {', '.join(NextAction)}.")
+	@TextOptions("comment", "Comment for this repository")
+	def HandleUpdateTarget(self, args: Namespace) -> None:
+		"""
+		Handle program calls with command ``update-target``; writes the rollout's status and progress.
+
+		:param args: Parsed arguments.
+		"""
+		rolloutId = ItemId.Parse(args.id)
+		state = None if args.state is None else RolloutState.Parse(args.state)
+		result = PipelineResult.Parse(args.result)
+		nextAction = NextAction.Parse(args.next_action)
+		comment = self._Text(args, "comment")
+		workspace = self._Workspace(args)
+		rollout = workspace.Change(lambda: workspace.UpdateTarget(
+			rolloutId, args.prefix, state, args.branch, args.pull_request, comment, args.pipeline, result, nextAction
+		))
+		merged, total = rollout.Progress
+		self.WriteResult(f"{rolloutId} {rollout.Status} {merged}/{total}")
 
 	@staticmethod
 	def _ParseCutoff(value: str) -> str:

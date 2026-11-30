@@ -62,7 +62,7 @@ from pyTooling.Warning     import CriticalWarning, WarningCollector
 
 from pyFindings            import DataDirectoryError, Resources
 from pyFindings.Database   import Archive, Database, RepositoryIndex, YAMLFile
-from pyFindings.Model      import ItemId
+from pyFindings.Model      import Counter, ItemId
 
 
 @export
@@ -96,6 +96,7 @@ class Validator(metaclass=ExtendedType, slots=True):
 	* IDs are unique and carry the repository's prefix,
 	* the counters in ``next-number`` are above every number in use,
 	* related IDs exist - in this database, or in the database of their prefix,
+	* the repositories of a rollout are registered,
 	* labels are declared in ``repositories.yaml`` (if it declares labels at all),
 	* ``recommended`` and ``chosen`` name a proposal that isn't withdrawn,
 	* pipeline URLs are unique per item.
@@ -233,7 +234,7 @@ class Validator(metaclass=ExtendedType, slots=True):
 		idSet = set(ids)
 
 		seen: set[str] = set()
-		highest = {counter: 0 for counter in database.Root["next-number"]}
+		highest = {counter.value: 0 for counter in Counter}
 		for value in ids:
 			if value in seen:
 				WarningCollector.Raise(IntegrityWarning(f"{fileName}: ID {value} is used twice."))
@@ -245,7 +246,7 @@ class Validator(metaclass=ExtendedType, slots=True):
 			highest[itemId.Counter.value] = max(highest[itemId.Counter.value], itemId.Number)
 
 		for counter, number in highest.items():
-			if (nextNumber := root["next-number"][counter]) <= number:
+			if (nextNumber := root["next-number"].get(counter, 1)) <= number:
 				warning = IntegrityWarning(f"{fileName}: next-number.{counter} = {nextNumber} must be greater than {number}.")
 				warning.add_note("A number is never given out twice.")
 				WarningCollector.Raise(warning)
@@ -268,6 +269,12 @@ class Validator(metaclass=ExtendedType, slots=True):
 				if declaredLabels is not None and label not in declaredLabels:
 					warning = IntegrityWarning(f"{fileName}: {value}: label '{label}' isn't declared in repositories.yaml.")
 					warning.add_note(f"Declare it with: findings add-label {label} --description=TEXT")
+					WarningCollector.Raise(warning)
+
+			for targetPrefix in item.YAMLNode.get("repositories") or {}:
+				if index.GetByPrefix(targetPrefix) is None:
+					warning = IntegrityWarning(f"{fileName}: {value}: repository '{targetPrefix}' isn't registered.")
+					warning.add_note(f"Registered: {', '.join(sorted(index.Repositories)) or 'none'}.")
 					WarningCollector.Raise(warning)
 
 			proposals = item.YAMLNode.get("proposals") or {}

@@ -54,7 +54,7 @@ PREFIX_PATTERN = re_compile(r"[A-Z]{1,6}")
 REPOSITORY_NAME_PATTERN = re_compile(r"[A-Za-z0-9._-]+")
 """A repository name; it becomes part of file names."""
 
-_ID_PATTERN = re_compile(r"(?P<prefix>[A-Z]{1,6})(?:-(?P<tag>Q))?(?P<number>[1-9][0-9]*)")
+_ID_PATTERN = re_compile(r"(?P<prefix>[A-Z]{1,6})(?:-(?P<tag>[QR]))?(?P<number>[1-9][0-9]*)")
 """An item ID: prefix, an optional sequence tag, and a number without leading zeros."""
 
 _LOCATION_PATTERN = re_compile(r"(?P<path>[^:@\s][^:@]*)(?::(?P<first>[1-9][0-9]*)(?:-(?P<last>[1-9][0-9]*))?)?(?:@(?P<commit>[0-9a-f]{7,40}))?")
@@ -166,10 +166,35 @@ class QuestionStatus(Status):
 	DEFAULT =  Open        #: Status of a new question.
 
 
+@export
+class RolloutStatus(Status):
+	"""Status of a rollout: a change applied to several repositories."""
+
+	NotStarted = "not-started"  #: No repository was worked on yet.
+	Ongoing =    "ongoing"      #: Some repositories are worked on.
+	Paused =     "paused"       #: Parked on purpose.
+	Finished =   "finished"     #: Merged everywhere (closed).
+
+	DEFAULT =    NotStarted     #: Status of a new rollout.
+
+
+@export
+class RolloutState(Vocabulary):
+	"""State of a rollout in one of its repositories."""
+
+	Pending =            "pending"     #: Not worked on yet.
+	OnHold =             "on-hold"     #: Parked on purpose, e.g. waiting for a release.
+	PullRequestCreated = "pr-created"  #: A pull request waits for its merge.
+	PullRequestMerged =  "pr-merged"   #: Merged; done in this repository.
+
+	DEFAULT =            Pending       #: State of a repository added to a rollout.
+
+
 _CLOSED_STATUSES = frozenset({
 	FindingStatus.Resolved, FindingStatus.WontFix, FindingStatus.Invalid,
 	TodoStatus.Done, TodoStatus.Cancelled,
 	QuestionStatus.Answered, QuestionStatus.Obsolete,
+	RolloutStatus.Finished,
 })
 """Values of the statuses closing an item."""
 
@@ -179,20 +204,39 @@ class Counter(Vocabulary):
 	"""
 	The number sequences of a repository, the keys below ``next-number``.
 
-	Findings and todos share one sequence (``VM23``), questions have their own (``VM-Q15``).
+	Findings and todos share one sequence (``VM23``), questions (``VM-Q15``) and rollouts (``X-R3``) have their own.
 	"""
 
 	Finding =  "finding"   #: Sequence of findings and todos.
 	Question = "question"  #: Sequence of questions.
+	Rollout =  "rollout"   #: Sequence of rollouts.
 
 	@property
 	def Tag(self) -> str:
 		"""
 		Property returning the tag written between prefix and number.
 
-		:returns: ``""`` for findings and todos, ``"-Q"`` for questions.
+		:returns: ``""`` for findings and todos, ``"-Q"`` for questions, ``"-R"`` for rollouts.
 		"""
-		return "-Q" if self is Counter.Question else ""
+		return _COUNTER_TAGS[self]
+
+	@classmethod
+	def FromTag(cls, tag: Nullable[str]) -> "Counter":
+		"""
+		Return the sequence of a tag.
+
+		:param tag: ``Q``, ``R`` or ``None``.
+		:returns:   The sequence.
+		"""
+		return Counter.Question if tag == "Q" else Counter.Rollout if tag == "R" else Counter.Finding
+
+
+_COUNTER_TAGS: dict[Counter, str] = {
+	Counter.Finding:  "",
+	Counter.Question: "-Q",
+	Counter.Rollout:  "-R",
+}
+"""Tag written between prefix and number, per sequence."""
 
 
 @export
@@ -202,13 +246,14 @@ class Kind(Vocabulary):
 	Finding =  "finding"   #: Something observed: a bug, a risk, a smell.
 	Todo =     "todo"      #: Work somebody committed to do.
 	Question = "question"  #: A decision or information needed from a human.
+	Rollout =  "rollout"   #: A change applied to several repositories.
 
 	@property
 	def Section(self) -> str:
 		"""
 		Property returning the name of the list holding items of this kind in a database file.
 
-		:returns: ``findings``, ``todos`` or ``questions``.
+		:returns: ``findings``, ``todos``, ``questions`` or ``rollouts``.
 		"""
 		return f"{self.value}s"
 
@@ -217,7 +262,7 @@ class Kind(Vocabulary):
 		"""
 		Property returning the status enumeration of this kind.
 
-		:returns: :class:`FindingStatus`, :class:`TodoStatus` or :class:`QuestionStatus`.
+		:returns: :class:`FindingStatus`, :class:`TodoStatus`, :class:`QuestionStatus` or :class:`RolloutStatus`.
 		"""
 		return _STATUS_TYPES[self]
 
@@ -226,7 +271,7 @@ class Kind(Vocabulary):
 		"""
 		Property returning the status ``close`` sets when no status is given.
 
-		:returns: ``resolved``, ``done`` or ``obsolete``.
+		:returns: ``resolved``, ``done``, ``obsolete`` or ``finished``.
 		"""
 		return _CLOSE_STATUSES[self]
 
@@ -235,16 +280,17 @@ class Kind(Vocabulary):
 		"""
 		Property returning the number sequence of this kind.
 
-		:returns: :attr:`Counter.Question` for questions, else :attr:`Counter.Finding`.
+		:returns: :attr:`Counter.Question` for questions, :attr:`Counter.Rollout` for rollouts, else
+		          :attr:`Counter.Finding`.
 		"""
-		return Counter.Question if self is Kind.Question else Counter.Finding
+		return _KIND_COUNTERS[self]
 
 	@classmethod
 	def FromSection(cls, section: str) -> "Kind":
 		"""
 		Return the kind stored in a list of a database file.
 
-		:param section: ``findings``, ``todos`` or ``questions``.
+		:param section: ``findings``, ``todos``, ``questions`` or ``rollouts``.
 		:returns:       The kind.
 		"""
 		return cls(section[:-1])
@@ -254,6 +300,7 @@ _STATUS_TYPES: dict[Kind, type[Status]] = {
 	Kind.Finding:  FindingStatus,
 	Kind.Todo:     TodoStatus,
 	Kind.Question: QuestionStatus,
+	Kind.Rollout:  RolloutStatus,
 }
 """Status enumeration per kind."""
 
@@ -261,8 +308,17 @@ _CLOSE_STATUSES: dict[Kind, Status] = {
 	Kind.Finding:  FindingStatus.Resolved,
 	Kind.Todo:     TodoStatus.Done,
 	Kind.Question: QuestionStatus.Obsolete,
+	Kind.Rollout:  RolloutStatus.Finished,
 }
 """Status set by ``close`` when no status is given."""
+
+_KIND_COUNTERS: dict[Kind, Counter] = {
+	Kind.Finding:  Counter.Finding,
+	Kind.Todo:     Counter.Finding,
+	Kind.Question: Counter.Question,
+	Kind.Rollout:  Counter.Rollout,
+}
+"""Number sequence per kind."""
 
 
 @export
@@ -333,7 +389,7 @@ class ItemId(metaclass=ExtendedType, slots=True):
 	"""
 	The ID of an item: repository prefix, number sequence and number.
 
-	``VM23`` is a finding or todo of the repository with prefix ``VM``, ``VM-Q15`` a question.
+	``VM23`` is a finding or todo of the repository with prefix ``VM``, ``VM-Q15`` a question, ``X-R3`` a rollout.
 	"""
 
 	_prefix:  str      #: Repository prefix, 1 to 6 upper-case letters.
@@ -394,7 +450,8 @@ class ItemId(metaclass=ExtendedType, slots=True):
 		"""
 		Parse an ID.
 
-		An ID is the prefix, the sequence's tag and the number: ``VM23`` (finding or todo) or ``VM-Q15`` (question).
+		An ID is the prefix, the sequence's tag and the number: ``VM23`` (finding or todo), ``VM-Q15`` (question) or
+		``X-R3`` (rollout).
 
 		:param value:              The ID as written.
 		:returns:                  The parsed ID.
@@ -411,12 +468,10 @@ class ItemId(metaclass=ExtendedType, slots=True):
 			raise ex
 		elif (match := _ID_PATTERN.fullmatch(value)) is None:
 			ex = InvalidValueError(f"'{value}' is not an ID.")
-			ex.add_note("An ID reads like VM23 (finding or todo) or VM-Q15 (question).")
+			ex.add_note("An ID reads like VM23 (finding or todo), VM-Q15 (question) or X-R3 (rollout).")
 			raise ex
 
-		counter = Counter.Question if match["tag"] == "Q" else Counter.Finding
-
-		return cls(match["prefix"], counter, int(match["number"]))
+		return cls(match["prefix"], Counter.FromTag(match["tag"]), int(match["number"]))
 
 	@classmethod
 	def IsValid(cls, value: str) -> bool:

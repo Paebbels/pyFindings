@@ -67,6 +67,9 @@
 							},
 							"questions": {
 								"$ref": "#/$defs/archivedItems"
+							},
+							"rollouts": {
+								"$ref": "#/$defs/archivedItems"
 							}
 						}
 					}

@@ -2,7 +2,7 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://Paebbels.GitHub.io/pyFindings/Schemas/Findings-v0.1.schema.json",
 	"title": "pyFindings database v0.1",
-	"description": "Findings, todos and questions of one repository: <repo>.findings.yaml in the findings data directory. Read and written by pyFindings.Database.Database; write access only through the 'findings' program.",
+	"description": "Findings, todos, questions and rollouts of one repository: <repo>.findings.yaml in the findings data directory. Read and written by pyFindings.Database.Database; write access only through the 'findings' program.",
 	"type": "object",
 	"required": [
 		"format-version",
@@ -62,6 +62,11 @@
 					"type": "integer",
 					"minimum": 1,
 					"description": "Next number for questions."
+				},
+				"rollout": {
+					"type": "integer",
+					"minimum": 1,
+					"description": "Next number for rollouts."
 				}
 			}
 		},
@@ -85,6 +90,13 @@
 				"$ref": "#/$defs/question"
 			},
 			"description": "Decisions or information needed from a human."
+		},
+		"rollouts": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/rollout"
+			},
+			"description": "Changes applied to several repositories, tracked per repository."
 		}
 	},
 	"$defs": {
@@ -110,6 +122,9 @@
 				},
 				{
 					"$ref": "#/$defs/questionId"
+				},
+				{
+					"$ref": "#/$defs/rolloutId"
 				}
 			]
 		},
@@ -402,6 +417,87 @@
 				"ask-count": {
 					"type": "integer",
 					"minimum": 0
+				}
+			},
+			"unevaluatedProperties": false
+		},
+		"rolloutId": {
+			"type": "string",
+			"pattern": "^[A-Z]{1,6}-R[1-9][0-9]*$",
+			"description": "Rollout, e.g. X-R3."
+		},
+		"rolloutTarget": {
+			"type": "object",
+			"required": [
+				"state",
+				"updated-at"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"state": {
+					"type": "string",
+					"enum": [
+						"pending",
+						"on-hold",
+						"pr-created",
+						"pr-merged"
+					],
+					"description": "pending, on-hold, pr-created (waiting for the merge) or pr-merged (done)."
+				},
+				"branch": {
+					"type": "string",
+					"minLength": 1
+				},
+				"pull-request": {
+					"type": "string",
+					"minLength": 1,
+					"description": "'#123', 'owner/repo#123' or URL."
+				},
+				"pipelines": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/pipeline"
+					}
+				},
+				"comment": {
+					"$ref": "#/$defs/markdown"
+				},
+				"updated-at": {
+					"$ref": "#/$defs/timestamp",
+					"description": "When the state last changed."
+				}
+			}
+		},
+		"rollout": {
+			"allOf": [
+				{
+					"$ref": "#/$defs/itemBase"
+				}
+			],
+			"properties": {
+				"id": {
+					"$ref": "#/$defs/rolloutId"
+				},
+				"status": {
+					"enum": [
+						"not-started",
+						"ongoing",
+						"paused",
+						"finished"
+					]
+				},
+				"effort": {
+					"$ref": "#/$defs/effort"
+				},
+				"repositories": {
+					"type": "object",
+					"description": "The repositories the rollout applies to, keyed by prefix.",
+					"propertyNames": {
+						"$ref": "#/$defs/prefix"
+					},
+					"additionalProperties": {
+						"$ref": "#/$defs/rolloutTarget"
+					}
 				}
 			},
 			"unevaluatedProperties": false

@@ -1,0 +1,10 @@
+{
+  "name": "findings",
+  "version": "0.3.0",
+  "description": "Per-repository database of findings, todos and questions (YAML), managed by the 'findings' command. Lets Claude record what it notices, defers and needs to ask, across several repositories in one workspace.",
+  "author": { "name": "Patrick Lehmann", "url": "https://github.com/Paebbels" },
+  "homepage": "https://Paebbels.github.io/pyFindings",
+  "repository": "https://github.com/Paebbels/pyFindings",
+  "license": "Apache-2.0",
+  "keywords": ["findings", "todos", "questions", "yaml", "review", "ci"]
+}

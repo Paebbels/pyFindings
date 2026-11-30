@@ -184,7 +184,7 @@ def ItemOptions(func: Handler) -> Handler:
 		LongValuedFlag("--priority", dest="priority", metaName="|".join(Priority), optional=True, help="Priority (default: medium)."),
 		LongValuedFlag("--effort", dest="effort", metaName="|".join(Effort), optional=True, help="Estimated effort: up to 1 hour, half a day, 2 days, a week, more (not for questions)."),
 		LongValuedFlag("--status", dest="status", metaName="STATUS", optional=True, help="Initial status (default: open)."),
-		LongValuedFlagList("--label", dest="labels", metaName="LABEL", help="Label; repeat for more."),
+		LongValuedFlagList("--label", dest="labels", metaName="LABEL", help="Label declared in repositories.yaml (see 'findings labels'); repeat for more."),
 		LongValuedFlagList("--location", dest="locations", metaName="PATH[:LINE]", help="Code location; repeat for more."),
 		LongValuedFlagList("--related-id", dest="related_ids", metaName="ID", help="Related item, also of another repository; repeat for more."),
 		LongValuedFlagList("--issue", dest="issues", metaName="REF", help="Related issue ('#12', 'owner/repo#12' or URL); repeat for more."),
@@ -538,6 +538,51 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		for prefix, repository in sorted(repositories.items()):
 			table.AddRow(prefix, repository.Name, "" if repository.WorkingCopy is None else str(repository.WorkingCopy))
 		self.WriteResult(str(table) if len(table) > 0 else "(no repositories registered)")
+
+	@CommandHandler("labels", help="List the declared labels and what they are for.")
+	@DirOption
+	@FormatOption((OutputFormat.Table, OutputFormat.JSON))
+	def HandleLabels(self, args: Namespace) -> None:
+		"""
+		Handle program calls with command ``labels``.
+
+		:param args: Parsed arguments.
+		"""
+		labels = self._Workspace(args).Index.Labels or {}
+		if self._Format(args, (OutputFormat.Table, OutputFormat.JSON)) is OutputFormat.JSON:
+			self.WriteResult(json_dumps(labels, indent=2, ensure_ascii=False))
+			return
+
+		table = TextTable("LABEL", "DESCRIPTION")
+		table.AddRows(sorted(labels.items()))
+		self.WriteResult(str(table) if len(table) > 0 else "(no labels declared: any label is allowed)")
+
+	@CommandHandler("add-label", help="Declare a label items may carry.")
+	@DirOption
+	@StringArgument("label", "LABEL", help="The label: lower-case words joined by '-'.")
+	@LongValuedFlag("--description", dest="description", metaName="TEXT", help="What the label is for.")
+	def HandleAddLabel(self, args: Namespace) -> None:
+		"""
+		Handle program calls with command ``add-label``.
+
+		:param args: Parsed arguments.
+		"""
+		workspace = self._Workspace(args)
+		workspace.Change(lambda: workspace.Index.DeclareLabel(args.label, args.description))
+		self.WriteResult(args.label)
+
+	@CommandHandler("remove-label", help="Remove a label no item uses.")
+	@DirOption
+	@StringArgument("label", "LABEL", help="The label.")
+	def HandleRemoveLabel(self, args: Namespace) -> None:
+		"""
+		Handle program calls with command ``remove-label``.
+
+		:param args: Parsed arguments.
+		"""
+		workspace = self._Workspace(args)
+		workspace.Change(lambda: workspace.RemoveLabel(args.label))
+		self.WriteResult(args.label)
 
 	@CommandHandler("path", help="Print the database file of a repository.")
 	@RepoOptions

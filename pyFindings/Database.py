@@ -40,6 +40,7 @@ A file is created in one of two ways:
 from io                       import StringIO
 from os                       import chmod, replace
 from pathlib                  import Path
+from re                       import compile as re_compile
 from tempfile                 import NamedTemporaryFile
 from typing                   import TYPE_CHECKING, Any, ClassVar, Iterable, Iterator, Optional as Nullable, Self, cast
 
@@ -53,7 +54,7 @@ from pyTooling.Decorators     import export, readonly
 from pyTooling.MetaClasses    import ExtendedType
 from pyTooling.Versioning     import SemanticVersion
 
-from pyFindings               import DataDirectoryError, FileFormatError, ItemError
+from pyFindings               import DataDirectoryError, FileFormatError, InvalidValueError, ItemError
 from pyFindings.Item          import ITEM_CLASSES, Item, Node
 from pyFindings.Model         import Counter, ItemId, Kind, Timestamp
 
@@ -61,7 +62,7 @@ if TYPE_CHECKING:
 	from pyFindings.Workspace   import Workspace
 
 
-__all__ = ["SCHEMA_URL", "INDEX_FILE_NAME", "DATABASE_SUFFIX", "ARCHIVE_SUFFIX"]
+__all__ = ["SCHEMA_URL", "INDEX_FILE_NAME", "DATABASE_SUFFIX", "ARCHIVE_SUFFIX", "LABEL_PATTERN", "DEFAULT_LABELS"]
 
 SCHEMA_URL = "https://Paebbels.GitHub.io/pyFindings/Schemas/"
 """Where the schemas are published; a schema's ``$id`` is this URL plus its file name."""
@@ -74,6 +75,26 @@ DATABASE_SUFFIX = ".findings.yaml"
 
 ARCHIVE_SUFFIX = ".archive.yaml"
 """Suffix of an archive file, following the repository name."""
+
+LABEL_PATTERN = re_compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+"""A label: lower-case words joined by ``-``."""
+
+DEFAULT_LABELS = {
+	"new-feature":     "A feature that doesn't exist yet.",
+	"breaking-change": "Changes behavior or an API incompatibly; users have to adapt.",
+	"deprecation":     "Deprecates or removes an API, an option or a feature.",
+	"improvement":     "Makes an existing feature better.",
+	"bug-fix":         "Something doesn't work as documented or expected.",
+	"performance":     "Speed or memory consumption.",
+	"code-quality":    "Readability, structure, style or typing; no change in behavior.",
+	"documentation":   "Documentation, doc-strings and examples.",
+	"test-quality":    "Robustness, speed or clarity of existing tests.",
+	"test-cases":      "Missing or new test cases.",
+	"ci":              "CI pipelines and workflows.",
+	"dependencies":    "Versions of dependencies and tools.",
+	"release":         "Preparing, doing or following up a release.",
+}
+"""Labels a new ``repositories.yaml`` declares."""
 
 
 @export
@@ -410,7 +431,11 @@ class RepositoryIndex(YAMLFile):
 		super().__init__(path, parent=parent)
 
 		self._root["repositories"] = CommentedMap()
-		self._SetStartComment("Index of all findings databases: prefix -> repository.", "Change with 'findings init'.")
+		self._root["labels"] =       CommentedMap(DEFAULT_LABELS)
+		self._SetStartComment(
+			"Index of all findings databases: prefix -> repository, and the labels items may carry.",
+			"Change with 'findings init', 'findings add-label' and 'findings remove-label'."
+		)
 
 	@readonly
 	def Repositories(self) -> dict[str, Repository]:
@@ -444,6 +469,76 @@ class RepositoryIndex(YAMLFile):
 		:returns:      The repository entry, or ``None`` for an unknown prefix.
 		"""
 		return self.Repositories.get(prefix)
+
+	@readonly
+	def Labels(self) -> Nullable[dict[str, str]]:
+		"""
+		Read-only property returning the declared labels.
+
+		:returns: Description by label, or ``None`` if the file declares no labels at all - then any label is allowed.
+		"""
+		if (labels := self._root.get("labels")) is None:
+			return None
+
+		return {str(label): str(description) for label, description in labels.items()}
+
+	def DeclareLabel(self, label: str, description: str) -> None:
+		"""
+		Declare a label.
+
+		:param label:              The label: lower-case words joined by ``-``.
+		:param description:        What the label is for.
+		:raises ValueError:        If parameter 'label' is None.
+		:raises TypeError:         If parameter 'label' is not of type :class:`str`.
+		:raises InvalidValueError: If parameter 'label' isn't lower-case words joined by ``-``.
+		:raises ValueError:        If parameter 'description' is None.
+		:raises TypeError:         If parameter 'description' is not of type :class:`str`.
+		:raises InvalidValueError: If parameter 'description' is empty.
+		:raises InvalidValueError: If the label is declared already.
+		"""
+		if label is None:
+			raise ValueError("Parameter 'label' is None.")
+		elif not isinstance(label, str):
+			ex = TypeError("Parameter 'label' is not of type 'str'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(label)}'.")
+			raise ex
+		elif LABEL_PATTERN.fullmatch(label) is None:
+			ex = InvalidValueError(f"'{label}' isn't a label.")
+			ex.add_note("A label is lower-case words joined by '-', e.g. code-quality.")
+			raise ex
+
+		if description is None:
+			raise ValueError("Parameter 'description' is None.")
+		elif not isinstance(description, str):
+			ex = TypeError("Parameter 'description' is not of type 'str'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(description)}'.")
+			raise ex
+		elif description.strip() == "":
+			raise InvalidValueError(f"Label '{label}' has no description.")
+
+		if (labels := self._root.get("labels")) is None:
+			labels = CommentedMap()
+			self._root["labels"] = labels
+		elif label in labels:
+			ex = InvalidValueError(f"Label '{label}' is declared already.")
+			ex.add_note(f"Its description: {labels[label]}")
+			raise ex
+
+		labels[label] = description
+		self.MarkDirty()
+
+	def RemoveLabel(self, label: str) -> None:
+		"""
+		Remove the declaration of a label.
+
+		:param label:              The label.
+		:raises InvalidValueError: If the label isn't declared.
+		"""
+		if (labels := self._root.get("labels")) is None or label not in labels:
+			raise InvalidValueError(f"Label '{label}' isn't declared.")
+
+		del labels[label]
+		self.MarkDirty()
 
 	def Register(self, repository: Repository) -> None:
 		"""

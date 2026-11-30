@@ -96,6 +96,7 @@ class Validator(metaclass=ExtendedType, slots=True):
 	* IDs are unique and carry the repository's prefix,
 	* the counters in ``next-number`` are above every number in use,
 	* related IDs exist - in this database, or in the database of their prefix,
+	* labels are declared in ``repositories.yaml`` (if it declares labels at all),
 	* ``recommended`` and ``chosen`` name a proposal that isn't withdrawn,
 	* pipeline URLs are unique per item.
 	"""
@@ -226,6 +227,7 @@ class Validator(metaclass=ExtendedType, slots=True):
 			warning.add_note(f"Register it with: findings init --repo={repository['name']} --prefix={prefix}")
 			WarningCollector.Raise(warning)
 
+		declaredLabels = index.Labels
 		items = list(database.Items())
 		ids = [str(item.YAMLNode["id"]) for item in items]
 		idSet = set(ids)
@@ -261,6 +263,12 @@ class Validator(metaclass=ExtendedType, slots=True):
 					WarningCollector.Raise(IntegrityWarning(f"{fileName}: {value}: related ID {relatedId} has an unknown repository prefix."))
 				elif relatedId not in otherIds:
 					WarningCollector.Raise(IntegrityWarning(f"{fileName}: {value}: related ID {relatedId} doesn't exist in its repository."))
+
+			for label in item.YAMLNode.get("labels") or ():
+				if declaredLabels is not None and label not in declaredLabels:
+					warning = IntegrityWarning(f"{fileName}: {value}: label '{label}' isn't declared in repositories.yaml.")
+					warning.add_note(f"Declare it with: findings add-label {label} --description=TEXT")
+					WarningCollector.Raise(warning)
 
 			proposals = item.YAMLNode.get("proposals") or {}
 			active = {label for label, proposal in proposals.items() if proposal.get("withdrawn") is not True}

@@ -50,11 +50,11 @@ class Create(FindingsTestcase):
 	def test_Fields(self) -> None:
 		"""Every option ends up in the file; a description from stdin is written as a ``|`` block."""
 		self.Ok(
-			"add-finding", "--repo=T", "--title=Bug", "--priority=high", "--label=bug", "--label=ci", "--location=a.py:12",
+			"add-finding", "--repo=T", "--title=Bug", "--priority=high", "--label=bug-fix", "--label=ci", "--location=a.py:12",
 			"--issue=#17", "--pr=#18", "--description-file=-", stdInput="line 1\n\n- item\n"
 		)
 		item = self.Data("pyTooling")["findings"][0]
-		self.assertEqual(["bug", "ci"], list(item["labels"]))
+		self.assertEqual(["bug-fix", "ci"], list(item["labels"]))
 		self.assertEqual(["a.py:12"], list(item["locations"]))
 		self.assertEqual("line 1\n\n- item\n", item["description"])
 		self.assertEqual("test", item["created-by"])
@@ -109,10 +109,10 @@ class Create(FindingsTestcase):
 
 	def test_Promote(self) -> None:
 		"""``promote`` creates a linked todo with the finding's priority and labels; a todo can't be promoted."""
-		self.Ok("add-finding", "--repo=VM", "--title=Bug", "--label=bug", "--priority=high")
+		self.Ok("add-finding", "--repo=VM", "--title=Bug", "--label=bug-fix", "--priority=high")
 		self.assertEqual("VM2", self.Ok("promote", "VM1"))
 		todo = self.Data("pyVHDLModel")["todos"][0]
-		self.assertEqual(("high", ["bug"], ["VM1"]), (todo["priority"], list(todo["labels"]), list(todo["related-ids"])))
+		self.assertEqual(("high", ["bug-fix"], ["VM1"]), (todo["priority"], list(todo["labels"]), list(todo["related-ids"])))
 		self.assertIn("VM2 is a todo, not a finding.", self.Fails("promote", "VM2"))
 
 
@@ -123,15 +123,15 @@ class Change(FindingsTestcase):
 		"""Register the test repositories and create a finding, a todo and a question."""
 		super().setUp()
 		self.InitRepositories()
-		self.Ok("add-finding", "--repo=VM", "--title=Bug", "--label=bug")
+		self.Ok("add-finding", "--repo=VM", "--title=Bug", "--label=bug-fix")
 		self.Ok("add-todo", "--repo=VM", "--title=Fix CI")
 		self.Ok("add-question", "--repo=VM", "--title=Merge or warn?")
 
 	def test_Update(self) -> None:
 		"""``update`` changes the status and the labels."""
-		self.Ok("update", "VM1", "--status=in-progress", "--add-label=analysis", "--remove-label=bug")
+		self.Ok("update", "VM1", "--status=in-progress", "--add-label=performance", "--remove-label=bug-fix")
 		item = self.Data("pyVHDLModel")["findings"][0]
-		self.assertEqual(("in-progress", ["analysis"]), (item["status"], list(item["labels"])))
+		self.assertEqual(("in-progress", ["performance"]), (item["status"], list(item["labels"])))
 
 	def test_UpdateKeepsComments(self) -> None:
 		"""A comment written by hand into the file survives a change."""

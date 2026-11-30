@@ -128,3 +128,38 @@ class DataDirectory(FindingsTestcase):
 		result = self.Run("add-todo", "--title=From inside", workingDirectory=self._workspace / "pyVHDLModel")
 		self.assertExitCode(result)
 		self.assertEqual("VM1", result.stdout.strip())
+
+
+class Labels(FindingsTestcase):
+	"""The labels declared in ``repositories.yaml``."""
+
+	def setUp(self) -> None:
+		"""Register the three test repositories."""
+		super().setUp()
+		self.InitRepositories()
+
+	def test_Defaults(self) -> None:
+		"""A new index declares the default labels, each with a description."""
+		self.assertIn("bug-fix", self.Data("repositories")["labels"])
+		self.assertIn("breaking-change  Changes behavior or an API incompatibly", self.Ok("labels"))
+
+	def test_Undeclared(self) -> None:
+		"""An undeclared label is refused, with a hint how to declare it."""
+		stderr = self.Fails("add-todo", "--repo=VM", "--title=x", "--label=uart")
+		self.assertIn("label 'uart' isn't declared in repositories.yaml.", stderr)
+		self.assertIn("findings add-label uart --description=TEXT", stderr)
+
+	def test_AddAndRemove(self) -> None:
+		"""A declared label can be used; a label in use can't be removed."""
+		self.Ok("add-label", "uart", "--description=The UART peripheral.")
+		self.Ok("add-todo", "--repo=VM", "--title=x", "--label=uart")
+		self.assertIn("Used by: VM1.", self.Fails("remove-label", "uart"))
+		self.Ok("update", "VM1", "--remove-label=uart")
+		self.Ok("remove-label", "uart")
+		self.assertNotIn("uart", self.Data("repositories")["labels"])
+
+	def test_Refused(self) -> None:
+		"""A malformed or declared label, and a missing description, are refused."""
+		self.assertIn("'UART' isn't a label.", self.Fails("add-label", "UART", "--description=x"))
+		self.assertIn("Label 'ci' is declared already.", self.Fails("add-label", "ci", "--description=x"))
+		self.Fails("add-label", "uart", expected=2)

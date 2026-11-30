@@ -327,7 +327,8 @@ class Workspace(metaclass=ExtendedType, slots=True):
 
 		:returns:                The files written.
 		:raises ValidationError: If a changed file would be invalid. |br|
-		                         A note per problem names the file and the place in it.
+		                         A note per problem names the file and the place in it; the problem's own notes follow,
+		                         indented.
 		"""
 		dirty: list[YAMLFile] = []
 		if self._index is not None and self._index.IsDirty:
@@ -344,6 +345,8 @@ class Workspace(metaclass=ExtendedType, slots=True):
 			ex = ValidationError("Change would make the data invalid - nothing was written.")
 			for problem in problems:
 				ex.add_note(str(problem))
+				for note in getattr(problem, "__notes__", ()):
+					ex.add_note(f"  {note}")
 			raise ex
 
 		for file in dirty:
@@ -534,6 +537,23 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		self._databases[name] = database
 
 		return database
+
+	def RemoveLabel(self, label: str) -> None:
+		"""
+		Remove the declaration of a label that no item uses.
+
+		:param label:              The label.
+		:raises InvalidValueError: If the label isn't declared, or items use it. |br|
+		                           The note lists the items using it.
+		"""
+		users = [str(item.Id) for database in self.AllDatabases() for item in database.Items() if label in item.Labels]
+		if users:
+			ex = InvalidValueError(f"Label '{label}' is used by {len(users)} items.")
+			ex.add_note(f"Used by: {', '.join(users)}.")
+			ex.add_note(f"Remove it first, e.g. findings update {users[0]} --remove-label={label}")
+			raise ex
+
+		self.Index.RemoveLabel(label)
 
 	# --- locating items ----------------------------------------------------------------------------------------------
 

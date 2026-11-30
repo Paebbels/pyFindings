@@ -44,9 +44,6 @@ __project_url__ =       "https://github.com/Paebbels/pyFindings"
 __documentation_url__ = "https://Paebbels.github.io/pyFindings"
 __issue_tracker_url__ = "https://GitHub.com/Paebbels/pyFindings/issues"
 
-FORMAT_VERSION = "1.0"   #: Version of the YAML file formats written by this package.
-
-
 class FindingsError(Exception):
 	"""
 	Base-exception of this package.

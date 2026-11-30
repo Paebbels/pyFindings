@@ -1,0 +1,388 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://Paebbels.GitHub.io/pyFindings/Schemas/Findings-v0.1.schema.json",
+	"title": "pyFindings database v0.1",
+	"description": "Findings, todos and questions of one repository: <repo>.findings.yaml in the findings data directory. Read and written by pyFindings.Database.Database; write access only through the 'findings' program.",
+	"type": "object",
+	"required": [
+		"format-version",
+		"repository",
+		"next-number",
+		"findings",
+		"todos",
+		"questions"
+	],
+	"additionalProperties": false,
+	"properties": {
+		"format-version": {
+			"description": "Version of the structure this file is written in; a file of another version is rejected.",
+			"const": "0.1"
+		},
+		"repository": {
+			"type": "object",
+			"required": [
+				"name",
+				"prefix"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"name": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9._-]+$",
+					"description": "Repository name; equals the file name prefix and the entry in repositories.yaml."
+				},
+				"prefix": {
+					"$ref": "#/$defs/prefix"
+				},
+				"path": {
+					"type": "string",
+					"description": "Local path of the git working copy."
+				},
+				"remote": {
+					"type": "string",
+					"description": "URL of the upstream remote."
+				}
+			}
+		},
+		"next-number": {
+			"type": "object",
+			"required": [
+				"finding",
+				"question"
+			],
+			"additionalProperties": false,
+			"description": "Next free numbers. Never decrease, except through 'findings renumber'.",
+			"properties": {
+				"finding": {
+					"type": "integer",
+					"minimum": 1,
+					"description": "Next number for findings and todos (shared counter)."
+				},
+				"question": {
+					"type": "integer",
+					"minimum": 1,
+					"description": "Next number for questions."
+				}
+			}
+		},
+		"findings": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/finding"
+			},
+			"description": "Observations: bugs, risks, smells. 'What is.'"
+		},
+		"todos": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/todo"
+			},
+			"description": "Commitments to act. 'What to do.'"
+		},
+		"questions": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/question"
+			},
+			"description": "Decisions or information needed from a human."
+		}
+	},
+	"$defs": {
+		"prefix": {
+			"description": "Repository prefix: 1 to 6 upper-case letters, no digits.",
+			"type": "string",
+			"pattern": "^[A-Z]{1,6}$"
+		},
+		"itemId": {
+			"type": "string",
+			"pattern": "^[A-Z]{1,6}[1-9][0-9]*$",
+			"description": "Finding or todo, e.g. VM23."
+		},
+		"questionId": {
+			"type": "string",
+			"pattern": "^[A-Z]{1,6}-Q[1-9][0-9]*$",
+			"description": "Question, e.g. VM-Q15."
+		},
+		"anyId": {
+			"anyOf": [
+				{
+					"$ref": "#/$defs/itemId"
+				},
+				{
+					"$ref": "#/$defs/questionId"
+				}
+			]
+		},
+		"timestamp": {
+			"description": "UTC timestamp, e.g. 2026-11-30T14:03:00Z",
+			"type": "string",
+			"pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+		},
+		"markdown": {
+			"type": "string",
+			"description": "Multi-line Markdown, written as a YAML literal block."
+		},
+		"priority": {
+			"type": "string",
+			"enum": [
+				"low",
+				"medium",
+				"high",
+				"urgent"
+			]
+		},
+		"stringList": {
+			"type": "array",
+			"items": {
+				"type": "string",
+				"minLength": 1
+			},
+			"uniqueItems": true
+		},
+		"title": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 200,
+			"pattern": "^[^\\n]+$",
+			"description": "One line."
+		},
+		"pipeline": {
+			"type": "object",
+			"required": [
+				"url",
+				"result",
+				"checked-at"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"url": {
+					"type": "string",
+					"minLength": 1,
+					"description": "Run or job URL; identifies the entry."
+				},
+				"result": {
+					"type": "string",
+					"enum": [
+						"pending",
+						"running",
+						"success",
+						"failure",
+						"cancelled",
+						"skipped",
+						"timed-out"
+					]
+				},
+				"next-action": {
+					"type": "string",
+					"enum": [
+						"retry",
+						"fix",
+						"wait-for-release",
+						"none"
+					]
+				},
+				"checked-at": {
+					"$ref": "#/$defs/timestamp",
+					"description": "When the run was last investigated."
+				},
+				"comment": {
+					"$ref": "#/$defs/markdown",
+					"description": "What was found, e.g. runner not available."
+				}
+			}
+		},
+		"proposal": {
+			"type": "object",
+			"required": [
+				"title"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"title": {
+					"$ref": "#/$defs/title"
+				},
+				"description": {
+					"$ref": "#/$defs/markdown"
+				},
+				"withdrawn": {
+					"type": "boolean"
+				}
+			}
+		},
+		"itemBase": {
+			"type": "object",
+			"required": [
+				"id",
+				"title",
+				"status",
+				"priority",
+				"created-at",
+				"last-updated-at"
+			],
+			"properties": {
+				"title": {
+					"$ref": "#/$defs/title"
+				},
+				"priority": {
+					"$ref": "#/$defs/priority"
+				},
+				"labels": {
+					"$ref": "#/$defs/stringList"
+				},
+				"description": {
+					"$ref": "#/$defs/markdown"
+				},
+				"locations": {
+					"$ref": "#/$defs/stringList",
+					"description": "path[:line[-line]], relative to the repository root."
+				},
+				"related-ids": {
+					"type": "array",
+					"uniqueItems": true,
+					"items": {
+						"$ref": "#/$defs/anyId"
+					},
+					"description": "Related items, also in other repositories. Kept symmetric."
+				},
+				"related-issues": {
+					"$ref": "#/$defs/stringList",
+					"description": "'#123', 'owner/repo#123' or URL."
+				},
+				"related-pullrequests": {
+					"$ref": "#/$defs/stringList",
+					"description": "'#123', 'owner/repo#123' or URL."
+				},
+				"created-at": {
+					"$ref": "#/$defs/timestamp"
+				},
+				"created-by": {
+					"type": "string"
+				},
+				"last-updated-at": {
+					"$ref": "#/$defs/timestamp"
+				}
+			}
+		},
+		"finding": {
+			"allOf": [
+				{
+					"$ref": "#/$defs/itemBase"
+				}
+			],
+			"properties": {
+				"id": {
+					"$ref": "#/$defs/itemId"
+				},
+				"status": {
+					"enum": [
+						"open",
+						"confirmed",
+						"in-progress",
+						"on-hold",
+						"resolved",
+						"wont-fix",
+						"invalid"
+					]
+				},
+				"pipelines": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/pipeline"
+					}
+				}
+			},
+			"unevaluatedProperties": false
+		},
+		"todo": {
+			"allOf": [
+				{
+					"$ref": "#/$defs/itemBase"
+				}
+			],
+			"properties": {
+				"id": {
+					"$ref": "#/$defs/itemId"
+				},
+				"status": {
+					"enum": [
+						"open",
+						"in-progress",
+						"blocked",
+						"on-hold",
+						"done",
+						"cancelled"
+					]
+				},
+				"pipelines": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/pipeline"
+					}
+				}
+			},
+			"unevaluatedProperties": false
+		},
+		"question": {
+			"allOf": [
+				{
+					"$ref": "#/$defs/itemBase"
+				}
+			],
+			"properties": {
+				"id": {
+					"$ref": "#/$defs/questionId"
+				},
+				"status": {
+					"enum": [
+						"open",
+						"on-hold",
+						"answered",
+						"obsolete"
+					]
+				},
+				"proposals": {
+					"type": "object",
+					"description": "Proposals keyed by label A, B, C ... (assigned in order, never reused).",
+					"propertyNames": {
+						"pattern": "^[A-Z]$"
+					},
+					"additionalProperties": {
+						"$ref": "#/$defs/proposal"
+					}
+				},
+				"recommended": {
+					"type": "string",
+					"pattern": "^[A-Z]$",
+					"description": "Label of the recommended proposal."
+				},
+				"recommendation": {
+					"$ref": "#/$defs/markdown",
+					"description": "Which proposal and why."
+				},
+				"chosen": {
+					"type": "string",
+					"pattern": "^[A-Z]$",
+					"description": "Label of the proposal the human picked."
+				},
+				"answer": {
+					"$ref": "#/$defs/markdown"
+				},
+				"answered-at": {
+					"$ref": "#/$defs/timestamp"
+				},
+				"answered-by": {
+					"type": "string"
+				},
+				"last-asked-at": {
+					"$ref": "#/$defs/timestamp",
+					"description": "When the question was last presented to a human."
+				},
+				"ask-count": {
+					"type": "integer",
+					"minimum": 0
+				}
+			},
+			"unevaluatedProperties": false
+		}
+	}
+}

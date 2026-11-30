@@ -57,5 +57,19 @@ class Integrity(FindingsTestcase):
 		self.assertExitCode(result, 1)
 		self.assertIn("'whenever' is not one of", result.stdout)
 
+	def test_UnknownFormatVersion(self) -> None:
+		self.InitRepositories()
+		path = self.File("pyVHDLModel.findings.yaml")
+		path.write_text(path.read_text().replace('format-version: "0.1"', 'format-version: "9.9"'))
+		result = self.Run("validate", "--repo=VM")
+		self.assertExitCode(result, 1)
+		self.assertIn("'9.9' is not a structure version this program reads (0.1)", result.stdout)
+
+	def test_SchemaLine(self) -> None:
+		"""New files name their schema in the first line, for editors."""
+		self.InitRepositories()
+		self.assertStartsWith(self.File("pyVHDLModel.findings.yaml").read_text(), "# yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Findings-v0.1.schema.json\n")
+		self.assertStartsWith(self.File("repositories.yaml").read_text(), "# yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Repositories-v0.1.schema.json\n")
+
 	def test_Examples(self) -> None:
 		self.Ok(f"--dir={EXAMPLES}", "validate", "--all-repos")

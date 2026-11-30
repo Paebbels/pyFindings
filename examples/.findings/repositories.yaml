@@ -1,6 +1,7 @@
+# yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Repositories-v0.1.schema.json
 # Index of all findings databases: prefix -> repository.
 # Do not edit by hand - use 'findings init' (see README.md).
-format-version: "1.0"
+format-version: "0.1"
 repositories:
   T:
     name: pyTooling

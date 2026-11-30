@@ -1,6 +1,7 @@
+# yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Findings-v0.1.schema.json
 # Findings database of repository 'CrossRepo' (prefix X): work spanning several repositories.
 # Do not edit by hand - use 'findings' (see README.md).
-format-version: "1.0"
+format-version: "0.1"
 repository:
   name: CrossRepo
   prefix: X

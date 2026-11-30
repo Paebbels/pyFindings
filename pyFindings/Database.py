@@ -27,18 +27,22 @@
 The three file types of a data directory: the repository index, a repository's database and its archive.
 """
 from pathlib import Path
-from typing  import Any, Iterator, cast
+from typing  import Any, ClassVar, Iterator, cast
 
 from pyTooling.Decorators import export, readonly
+from pyTooling.Versioning import SemanticVersion
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from pyFindings         import FORMAT_VERSION, FindingsError
+from pyFindings         import FindingsError
 from pyFindings.Model   import ItemId, Kind, SECTIONS
 from pyFindings.Storage import BlockSequence, DumpYAMLString, LoadYAML, LoadYAMLString, ToPlain
 
 INDEX_FILE_NAME = "repositories.yaml"
 
+SCHEMA_URL = "https://Paebbels.GitHub.io/pyFindings/Schemas/"   #: Where the schemas are published, matching their ``$id``.
+
 _INDEX_TEMPLATE = """\
+# yaml-language-server: $schema={schemaUrl}
 # Index of all findings databases: prefix -> repository.
 # Do not edit by hand - use 'findings init' (see README.md).
 format-version: "{version}"
@@ -46,6 +50,7 @@ repositories: {{}}
 """
 
 _DATABASE_TEMPLATE = """\
+# yaml-language-server: $schema={schemaUrl}
 # Findings database of repository '{name}' (prefix {prefix}).
 # Do not edit by hand - use 'findings' (see README.md).
 format-version: "{version}"
@@ -61,6 +66,7 @@ questions: []
 """
 
 _ARCHIVE_TEMPLATE = """\
+# yaml-language-server: $schema={schemaUrl}
 # Archive of repository '{name}' (prefix {prefix}): items moved here by 'findings renumber'.
 # Do not edit by hand.
 format-version: "{version}"
@@ -76,9 +82,28 @@ class YAMLFile:
 	"""
 	Base-class of a YAML file of the data directory, loaded in round-trip mode and written back on demand.
 	"""
+	#: Structure version written into new files (``format-version``).
+	SCHEMA_VERSION_LATEST: ClassVar[SemanticVersion] = SemanticVersion(0, 1)
+
+	#: JSON schema file per structure version, in :mod:`pyFindings.Resources`. A later version is added beside the one in
+	#: use, not instead of it, so a file written for an older structure keeps a schema to be checked against.
+	SCHEMA_FILES: ClassVar[dict[SemanticVersion, Path]] = {}
+
 	_path:  Path          #: Location of the file.
 	_data:  CommentedMap  #: The file's content.
 	_dirty: bool          #: ``True``, if the content changed since loading.
+
+	@classmethod
+	def _TemplateValues(cls) -> dict[str, str]:
+		"""
+		Return the values every file template needs: the structure version and the URL of its schema.
+
+		:returns: ``version`` and ``schemaUrl``.
+		"""
+		return {
+			"version":   str(cls.SCHEMA_VERSION_LATEST),
+			"schemaUrl": SCHEMA_URL + cls.SCHEMA_FILES[cls.SCHEMA_VERSION_LATEST].name,
+		}
 
 	def __init__(self, path: Path, data: CommentedMap) -> None:
 		"""
@@ -156,6 +181,10 @@ class RepositoryIndex(YAMLFile):
 	       path: /work/pyTooling
 	"""
 
+	SCHEMA_FILES: ClassVar[dict[SemanticVersion, Path]] = {
+		SemanticVersion(0, 1): Path("Repositories-v0.1.schema.json"),
+	}
+
 	@classmethod
 	def Load(cls, path: Path) -> "RepositoryIndex":
 		"""
@@ -166,7 +195,7 @@ class RepositoryIndex(YAMLFile):
 		"""
 		if path.exists():
 			return cls(path, LoadYAML(path))
-		return cls(path, LoadYAMLString(_INDEX_TEMPLATE.format(version=FORMAT_VERSION)))
+		return cls(path, LoadYAMLString(_INDEX_TEMPLATE.format(**cls._TemplateValues())))
 
 	@readonly
 	def Repositories(self) -> CommentedMap:
@@ -225,6 +254,11 @@ class Database(YAMLFile):
 	"""
 	``<repo>.findings.yaml``: the findings, todos and questions of one repository.
 	"""
+
+	SCHEMA_FILES: ClassVar[dict[SemanticVersion, Path]] = {
+		SemanticVersion(0, 1): Path("Findings-v0.1.schema.json"),
+	}
+
 	_name: str  #: Repository name; the file is named after it.
 
 	def __init__(self, name: str, path: Path, data: CommentedMap) -> None:
@@ -261,7 +295,7 @@ class Database(YAMLFile):
 		:param remote:         Optional, URL of the upstream remote.
 		:returns:              The database, marked as changed.
 		"""
-		data = LoadYAMLString(_DATABASE_TEMPLATE.format(name=name, prefix=prefix, version=FORMAT_VERSION))
+		data = LoadYAMLString(_DATABASE_TEMPLATE.format(name=name, prefix=prefix, **cls._TemplateValues()))
 		repository = data["repository"]
 		if repositoryPath:
 			repository["path"] = repositoryPath
@@ -409,6 +443,10 @@ class Archive(YAMLFile):
 	mapping and the closed items moved out of the database.
 	"""
 
+	SCHEMA_FILES: ClassVar[dict[SemanticVersion, Path]] = {
+		SemanticVersion(0, 1): Path("Archive-v0.1.schema.json"),
+	}
+
 	@classmethod
 	def Load(cls, path: Path, name: str, prefix: str) -> "Archive":
 		"""
@@ -421,7 +459,7 @@ class Archive(YAMLFile):
 		"""
 		if path.exists():
 			return cls(path, LoadYAML(path))
-		return cls(path, LoadYAMLString(_ARCHIVE_TEMPLATE.format(name=name, prefix=prefix, version=FORMAT_VERSION)))
+		return cls(path, LoadYAMLString(_ARCHIVE_TEMPLATE.format(name=name, prefix=prefix, **cls._TemplateValues())))
 
 	def AddRenumbering(self, at: str, mapping: dict[str, str], archived: list[CommentedMap]) -> None:
 		"""

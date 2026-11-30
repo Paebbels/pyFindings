@@ -1,0 +1,47 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://Paebbels.GitHub.io/pyFindings/Schemas/Repositories-v0.1.schema.json",
+	"title": "pyFindings repository index v0.1",
+	"description": "repositories.yaml in the findings data directory: maps ID prefixes to repositories and their databases (<name>.findings.yaml). Read and written by pyFindings.Database.RepositoryIndex; written by 'findings init'.",
+	"type": "object",
+	"required": [
+		"format-version",
+		"repositories"
+	],
+	"additionalProperties": false,
+	"properties": {
+		"format-version": {
+			"description": "Version of the structure this file is written in; a file of another version is rejected.",
+			"const": "0.1"
+		},
+		"repositories": {
+			"type": "object",
+			"description": "Repositories keyed by their ID prefix (1 to 6 upper-case letters).",
+			"propertyNames": {
+				"pattern": "^[A-Z]{1,6}$"
+			},
+			"additionalProperties": {
+				"type": "object",
+				"required": [
+					"name"
+				],
+				"additionalProperties": false,
+				"properties": {
+					"name": {
+						"type": "string",
+						"pattern": "^[A-Za-z0-9._-]+$",
+						"description": "Repository name, unique; database file is <name>.findings.yaml."
+					},
+					"path": {
+						"type": "string",
+						"description": "Local path of the git working copy."
+					},
+					"remote": {
+						"type": "string",
+						"description": "URL of the upstream remote."
+					}
+				}
+			}
+		}
+	}
+}

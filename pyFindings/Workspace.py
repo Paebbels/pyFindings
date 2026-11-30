@@ -95,12 +95,11 @@ class Workspace:
 	_archives:  dict[str, Archive]   #: Loaded archives by repository name.
 	_author:    str                  #: Default ``created-by`` value.
 
-	def __init__(self, directory: Path, schemaDirectory: Path, author: str | None = None) -> None:
+	def __init__(self, directory: Path, author: str | None = None) -> None:
 		"""
 		Initializes a workspace on a data directory.
 
 		:param directory:       The data directory.
-		:param schemaDirectory: Directory holding the JSON schemas.
 		:param author:          Optional, default value of ``created-by``. Default: ``$FINDINGS_AUTHOR``, ``claude``
 		                        inside Claude Code, else ``$USER``.
 		:raises FindingsError:  If the data directory doesn't exist.
@@ -109,7 +108,7 @@ class Workspace:
 			raise FindingsError(f"Data directory '{directory}' does not exist.")
 
 		self._directory = directory
-		self._validator = Validator(schemaDirectory)
+		self._validator = Validator()
 		self._index =     None
 		self._databases = {}
 		self._archives =  {}

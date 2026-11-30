@@ -10,7 +10,7 @@ Run `findings`, the console script of the Python package `pyFindings`. Once per 
 tell the user to run `python3 -m pip install -U git+https://github.com/Paebbels/pyFindings.git` and stop.
 Data: the nearest `.findings/` folder above the current directory (or `$FINDINGS_DIR`), holding
 `repositories.yaml` (prefix index) and one `<repo>.findings.yaml` per repository.
-Reference: `findings help` and `findings help COMMAND`. Schemas: `${CLAUDE_PLUGIN_ROOT}/pyFindings/schemas/`.
+Reference: `findings help` and `findings help COMMAND`. Schemas: `https://Paebbels.GitHub.io/pyFindings/Schemas/` (named in each file's first line).
 
 ## Rules
 

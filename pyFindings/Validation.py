@@ -26,15 +26,17 @@
 """
 Validation of the data files: JSON schema plus integrity checks a schema can't express.
 """
-from json    import load
-from pathlib import Path
+from json    import loads
 from typing  import Any, Callable
 
 from jsonschema           import Draft202012Validator, ValidationError
+from pyTooling.Common     import readResourceFile
 from pyTooling.Decorators import export
+from pyTooling.Versioning import SemanticVersion
 
-from pyFindings       import FindingsError
-from pyFindings.Model import ItemId
+from pyFindings          import FindingsError, Resources
+from pyFindings.Database import Archive, Database, RepositoryIndex, YAMLFile
+from pyFindings.Model    import ItemId
 
 
 def _SchemaMessages(validator: Draft202012Validator, data: Any) -> list[str]:
@@ -78,29 +80,42 @@ class Validator:
 	* ``recommended`` and ``chosen`` name a proposal that isn't withdrawn,
 	* pipeline URLs are unique per item.
 	"""
-	_index:    Draft202012Validator  #: Schema validator of ``repositories.yaml``.
-	_database: Draft202012Validator  #: Schema validator of ``<repo>.findings.yaml``.
-	_archive:  Draft202012Validator  #: Schema validator of ``<repo>.archive.yaml``.
+	_schemas: dict[tuple[type[YAMLFile], SemanticVersion], Draft202012Validator]  #: Schema validator per file class and version.
 
-	def __init__(self, schemaDirectory: Path) -> None:
+	def __init__(self) -> None:
 		"""
-		Initializes a validator from the schema files.
+		Initializes a validator from the schema files in :mod:`pyFindings.Resources`, every version of every file type.
 
-		:param schemaDirectory: Directory holding ``repositories.schema.json``, ``pyFindings.schema.json`` and
-		                        ``archive.schema.json``.
-		:raises FindingsError:  If a schema file is missing.
+		:raises FindingsError: If a schema file is missing.
 		"""
-		def loadSchema(name: str) -> Draft202012Validator:
-			path = schemaDirectory / name
-			try:
-				with path.open(encoding="utf-8") as file:
-					return Draft202012Validator(load(file))
-			except FileNotFoundError:
-				raise FindingsError(f"Schema '{path}' is missing.") from None
+		self._schemas = {}
+		for fileClass in (RepositoryIndex, Database, Archive):
+			for version, fileName in fileClass.SCHEMA_FILES.items():
+				try:
+					schema = loads(readResourceFile(Resources, fileName))
+				except FileNotFoundError:
+					raise FindingsError(f"Schema '{fileName}' is missing in pyFindings.Resources.") from None
+				self._schemas[(fileClass, version)] = Draft202012Validator(schema)
 
-		self._index =    loadSchema("repositories.schema.json")
-		self._database = loadSchema("findings.schema.json")
-		self._archive =  loadSchema("archive.schema.json")
+	def _SchemaMessages(self, fileClass: type[YAMLFile], data: dict[str, Any]) -> list[str]:
+		"""
+		Validate data against the schema of the structure version it states in ``format-version``.
+
+		:param fileClass: The file type.
+		:param data:      The file's content as plain data.
+		:returns:         Error messages; empty if the data is valid.
+		"""
+		stated = data.get("format-version") if isinstance(data, dict) else None
+		if stated is None:
+			return [f"schema: <root>: 'format-version' is missing; this version writes \"{fileClass.SCHEMA_VERSION_LATEST}\""]
+		try:
+			version = SemanticVersion.Parse(str(stated))
+		except ValueError:
+			version = None
+		if version is None or (fileClass, version) not in self._schemas:
+			known = ", ".join(str(known) for known in fileClass.SCHEMA_FILES)
+			return [f"schema: format-version: '{stated}' is not a structure version this program reads ({known})"]
+		return _SchemaMessages(self._schemas[(fileClass, version)], data)
 
 	def ValidateIndex(self, index: dict[str, Any]) -> list[str]:
 		"""
@@ -109,7 +124,7 @@ class Validator:
 		:param index: The index as plain data.
 		:returns:     Error messages; empty if the index is valid.
 		"""
-		if messages := _SchemaMessages(self._index, index):
+		if messages := self._SchemaMessages(RepositoryIndex, index):
 			return messages
 
 		seen: dict[str, str] = {}
@@ -126,7 +141,7 @@ class Validator:
 		:param archive: The archive as plain data.
 		:returns:       Error messages; empty if the archive is valid.
 		"""
-		return _SchemaMessages(self._archive, archive)
+		return self._SchemaMessages(Archive, archive)
 
 	def ValidateDatabase(
 		self,
@@ -146,7 +161,7 @@ class Validator:
 		:param foreignIds: Returns the IDs of another repository by prefix, or ``None`` for an unknown prefix.
 		:returns:          Error messages; empty if the database is valid.
 		"""
-		if messages := _SchemaMessages(self._database, database):
+		if messages := self._SchemaMessages(Database, database):
 			return messages
 
 		repository = database["repository"]

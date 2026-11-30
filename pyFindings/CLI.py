@@ -37,20 +37,20 @@ from pyTooling.Attributes.ArgParse            import ArgParseHelperMixin, Comman
 from pyTooling.Attributes.ArgParse.Argument   import StringArgument, StringListArgument
 from pyTooling.Attributes.ArgParse.Flag       import LongFlag
 from pyTooling.Attributes.ArgParse.ValuedFlag import LongValuedFlag
+from pyTooling.Common                         import getResourceFile
 from pyTooling.Decorators                     import export, readonly
 
-from pyFindings            import FORMAT_VERSION, FindingsError, __version__
+from pyFindings            import FindingsError, Resources, __version__
 from pyFindings.ArgParse   import LongValuedFlagList
 from pyFindings.Formatting import ITEM_FORMATS, FormatItems, FormatPipelines, FormatRepositories, FormatStats
 from pyFindings.Model      import IsClosed, ItemId, Kind, PriorityRank, PRIORITIES, CheckChoice
 from pyFindings.Storage    import ToPlain
-from pyFindings.Database   import Database
+from pyFindings.Database   import Archive, Database, RepositoryIndex
 from pyFindings.Workspace  import Workspace
 
 Handler =   Callable[..., Any]            #: A command handler method.
 Decorator = Callable[[Handler], Handler]  #: A decorator of command handler methods.
 
-SCHEMA_DIRECTORY = Path(__file__).resolve().parent / "schemas"   #: JSON schemas shipped with the package.
 
 _EPILOG = """\
 IDs: VM23 is a finding or todo of the repository with prefix VM (one shared counter), VM-Q15 a question.
@@ -226,7 +226,7 @@ class Application(ArgParseHelperMixin):
 		:returns:    The workspace.
 		"""
 		directory = getattr(args, "dir", None) or getattr(args, "global_dir", None)
-		return Workspace(Workspace.FindDataDirectory(directory), SCHEMA_DIRECTORY)
+		return Workspace(Workspace.FindDataDirectory(directory))
 
 	@staticmethod
 	def _Repository(args: Namespace) -> str | None:
@@ -288,7 +288,7 @@ class Application(ArgParseHelperMixin):
 	def HandleDefault(self, args: Namespace) -> None:
 		"""Print the version, or the help page when no command is given."""
 		if args.version:
-			print(f"findings {__version__} (file format {FORMAT_VERSION})")
+			print(f"findings {__version__} (file format {Database.SCHEMA_VERSION_LATEST})")
 		else:
 			self.MainParser.print_help()
 
@@ -321,8 +321,10 @@ class Application(ArgParseHelperMixin):
 				report(True, f"{package} {metadata.version(package)}")
 			except metadata.PackageNotFoundError:
 				report(False, f"{package} is not installed")
-		for name in ("findings.schema.json", "repositories.schema.json", "archive.schema.json"):
-			report((SCHEMA_DIRECTORY / name).is_file(), f"schema {SCHEMA_DIRECTORY / name}")
+		for fileClass in (RepositoryIndex, Database, Archive):
+			for fileName in fileClass.SCHEMA_FILES.values():
+				path = getResourceFile(Resources, fileName)
+				report(path.is_file(), f"schema {path}")
 		try:
 			workspace = self._Workspace(args)
 			report(True, f"data directory {workspace.Directory}")

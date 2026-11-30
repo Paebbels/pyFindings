@@ -7,7 +7,8 @@ Files
 *****
 
 The data directory holds one database per repository, an index, and archives written by ``renumber``. All files are
-YAML; JSON schemas in ``pyFindings/schemas/`` describe them.
+YAML; each file names its JSON schema in its first line, so an editor validates it while typing (see
+:ref:`SCHEMAS`).
 
 .. code-block:: text
 
@@ -20,8 +21,8 @@ YAML; JSON schemas in ``pyFindings/schemas/`` describe them.
 
 .. code-block:: yaml
 
-   # repositories.yaml
-   format-version: "1.0"
+   # yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Repositories-v0.1.schema.json
+   format-version: "0.1"
    repositories:
      T:
        name: pyTooling
@@ -32,8 +33,8 @@ YAML; JSON schemas in ``pyFindings/schemas/`` describe them.
 
 .. code-block:: yaml
 
-   # pyVHDLModel.findings.yaml
-   format-version: "1.0"
+   # yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Findings-v0.1.schema.json
+   format-version: "0.1"
    repository:
      name: pyVHDLModel
      prefix: VM

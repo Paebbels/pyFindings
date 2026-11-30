@@ -51,7 +51,8 @@ setup(
 			"findings": "pyFindings.CLI:main",
 		},
 		dataFiles={
-			packageName: ["py.typed", "schemas/*.json"]
+			packageName: ["py.typed"],
+			packageName + ".Resources": ["*.json"],
 		}
 	)
 )

@@ -17,19 +17,19 @@ Items relate to each other across repositories.
 
 ## Installation
 
-As a Claude Code plugin, in a Claude Code session:
+Two parts: the Python package provides the program `findings`, the Claude Code plugin teaches Claude to use it.
+
+```bash
+python3 -m pip install git+https://github.com/Paebbels/pyFindings.git    # Python 3.15; registers the 'findings' command
+```
+
+In a Claude Code session:
 
 ```
 /plugin install findings --marketplace Paebbels/pyFindings
 ```
 
-Then install the Python packages the program needs (Python 3.15):
-
-```bash
-python3 -m pip install -r https://raw.githubusercontent.com/Paebbels/pyFindings/main/requirements.txt
-```
-
-While the plugin is enabled, `findings` is on `PATH`, and the `findings` skill tells Claude when and how to use it.
+The plugin contains only the `findings` skill; it expects the `findings` command of the same version on `PATH`.
 
 
 ## Usage

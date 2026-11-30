@@ -9,8 +9,11 @@ The repository is a Claude Code plugin:
 
    .claude-plugin/plugin.json        plugin manifest
    .claude-plugin/marketplace.json   makes the repository installable as a marketplace
-   bin/findings                      on PATH while the plugin is enabled
    skills/findings/SKILL.md          tells Claude when and how to use findings
+
+The program itself comes from the Python package (see :ref:`INSTALL`): the plugin doesn't install Python packages,
+and the program's dependencies need pip anyway. The skill checks that the installed ``findings`` has the plugin's
+version.
 
 The ``findings`` skill
 **********************

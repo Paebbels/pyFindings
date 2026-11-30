@@ -26,7 +26,7 @@
 """
 Application tests: the ``findings`` program is run as a separate process, as a user or Claude runs it.
 
-The console script ``findings`` must be on ``PATH``: the installed package, or the plugin's ``bin/`` folder.
+The console script ``findings`` must be on ``PATH``: install the package (wheel or ``pip install .``) first.
 Every testcase gets its own empty workspace with a ``.findings`` data directory.
 """
 from os       import environ, pathsep

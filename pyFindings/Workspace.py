@@ -224,7 +224,10 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		elif environ.get("CLAUDECODE") == "1":
 			return "claude"
 
-		return environ.get("USER", "") or "human"
+		if (user := environ.get("USER", "")) == "":
+			return "human"
+
+		return user
 
 	@readonly
 	def Directory(self) -> Path:
@@ -428,7 +431,8 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		if (repository := self.Index.GetByPrefix(prefix)) is None:
 			ex = UnknownPrefixError(prefix)
-			ex.add_note(f"Registered: {', '.join(sorted(self.Index.Repositories)) or 'none'}. See: findings repos")
+			registered = ", ".join(sorted(self.Index.Repositories)) if len(self.Index.Repositories) > 0 else "none"
+			ex.add_note(f"Registered: {registered}. See: findings repos")
 			raise ex
 
 		return self.GetDatabase(repository.Name)
@@ -827,7 +831,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 				added =   self._PinLocations(itemId.Prefix, added)
 				removed = [*removed, *(str(Location.Parse(value).WithoutCommit()) for value in removed)]
 
-			values = [str(value) for value in item.YAMLNode.get(key) or ()]
+			values = [str(value) for value in item.YAMLNode.get(key, ())]
 			for value in added:
 				if value not in values:
 					values.append(value)

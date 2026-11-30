@@ -165,7 +165,7 @@ class Validator(metaclass=ExtendedType, slots=True):
 			if error.validator == "unevaluatedProperties" and any(other[:len(path)] == path and other != path for other in paths):
 				continue
 
-			location = "/".join(str(part) for part in path) or "<root>"
+			location = "/".join(str(part) for part in path) if len(path) > 0 else "<root>"
 			WarningCollector.Raise(SchemaWarning(f"{file.Path.name}: {location}: {error.message}"))
 			valid = False
 
@@ -253,7 +253,7 @@ class Validator(metaclass=ExtendedType, slots=True):
 
 		for item in items:
 			value = str(item.YAMLNode["id"])
-			for relatedId in item.YAMLNode.get("related-ids") or ():
+			for relatedId in item.YAMLNode.get("related-ids", ()):
 				relatedPrefix = ItemId.Parse(relatedId).Prefix
 				if relatedId == value:
 					WarningCollector.Raise(IntegrityWarning(f"{fileName}: {value} relates to itself."))
@@ -265,24 +265,25 @@ class Validator(metaclass=ExtendedType, slots=True):
 				elif relatedId not in otherIds:
 					WarningCollector.Raise(IntegrityWarning(f"{fileName}: {value}: related ID {relatedId} doesn't exist in its repository."))
 
-			for label in item.YAMLNode.get("labels") or ():
+			for label in item.YAMLNode.get("labels", ()):
 				if declaredLabels is not None and label not in declaredLabels:
 					warning = IntegrityWarning(f"{fileName}: {value}: label '{label}' isn't declared in repositories.yaml.")
 					warning.add_note(f"Declare it with: findings add-label {label} --description=TEXT")
 					WarningCollector.Raise(warning)
 
-			for targetPrefix in item.YAMLNode.get("repositories") or {}:
+			for targetPrefix in item.YAMLNode.get("repositories", {}):
 				if index.GetByPrefix(targetPrefix) is None:
 					warning = IntegrityWarning(f"{fileName}: {value}: repository '{targetPrefix}' isn't registered.")
-					warning.add_note(f"Registered: {', '.join(sorted(index.Repositories)) or 'none'}.")
+					registeredPrefixes = ", ".join(sorted(index.Repositories)) if len(index.Repositories) > 0 else "none"
+					warning.add_note(f"Registered: {registeredPrefixes}.")
 					WarningCollector.Raise(warning)
 
-			proposals = item.YAMLNode.get("proposals") or {}
+			proposals = item.YAMLNode.get("proposals", {})
 			active = {label for label, proposal in proposals.items() if proposal.get("withdrawn") is not True}
 			for key in ("recommended", "chosen"):
 				if (label := item.YAMLNode.get(key)) is not None and label not in active:
 					WarningCollector.Raise(IntegrityWarning(f"{fileName}: {value}: {key} proposal {label} doesn't exist or was withdrawn."))
 
-			urls = [pipeline["url"] for pipeline in item.YAMLNode.get("pipelines") or ()]
+			urls = [pipeline["url"] for pipeline in item.YAMLNode.get("pipelines", ())]
 			for url in sorted({url for url in urls if urls.count(url) > 1}):
 				WarningCollector.Raise(IntegrityWarning(f"{fileName}: {value}: pipeline {url} is listed twice."))

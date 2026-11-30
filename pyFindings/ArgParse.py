@@ -34,7 +34,7 @@ Command line argument attributes missing in :mod:`pyTooling.Attributes.ArgParse`
 Written in pyTooling's style, so they can move there later (see the issue draft
 "Attributes.ArgParse: add a repeatable valued flag").
 """
-from typing                                 import Optional as Nullable
+from typing                                 import Any, Optional as Nullable
 
 from pyTooling.Attributes.ArgParse.Argument import NamedAndValuedArgument
 from pyTooling.Decorators                   import export
@@ -45,7 +45,7 @@ class ValuedFlagList(NamedAndValuedArgument):
 	"""
 	Defines a switch argument with a value that may be given several times, like ``--label=bug --label=uart``.
 
-	The handler method receives the values as a list in the given order, or ``None`` if the switch wasn't given.
+	The handler method receives the values as a list in the given order; an empty list if the switch wasn't given.
 	"""
 
 	def __init__(
@@ -67,7 +67,7 @@ class ValuedFlagList(NamedAndValuedArgument):
 		   * ``dest=dest``
 		   * ``metavar=metaName``
 		   * ``action="append"``
-		   * ``default=None``
+		   * ``default=[]`` (argparse copies the default before appending)
 		   * ``help=help``
 
 		:param short:    Optional, short option name including the dash, e.g. ``"-l"``. Default: ``None``.
@@ -82,11 +82,11 @@ class ValuedFlagList(NamedAndValuedArgument):
 		if long is not None:
 			args.append(long)
 
-		kwargs = {
+		kwargs: dict[str, Any] = {
 			"dest":    dest,
 			"metavar": metaName,
 			"action":  "append",
-			"default": None,
+			"default": [],
 			"help":    help,
 		}
 		super().__init__(*args, **kwargs)

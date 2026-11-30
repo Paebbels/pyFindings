@@ -536,7 +536,7 @@ class RepositoryIndex(YAMLFile):
 		"""
 		return {
 			str(prefix): Repository.ParseRepository(str(prefix), node, parent=self)
-			for prefix, node in (self._root.get("repositories") or {}).items()
+			for prefix, node in self._root.get("repositories", {}).items()
 		}
 
 	def Lookup(self, selector: str) -> Nullable[Repository]:
@@ -752,7 +752,7 @@ class Database(YAMLFile):
 		"""
 		for kind in kinds:
 			itemClass = ITEM_CLASSES[kind]
-			for node in self._root.get(kind.Section) or ():
+			for node in self._root.get(kind.Section, ()):
 				yield itemClass.Parse(node, parent=self)
 
 	def ItemsOfType(self, itemType: type[ItemT]) -> Iterator[ItemT]:
@@ -918,9 +918,9 @@ class Archive(YAMLFile):
 		:param entry: The run's entry.
 		:returns:     The archived items.
 		"""
-		archived = entry.get("archived") or {}
+		archived = entry.get("archived", {})
 		for kind in Kind:
-			for node in archived.get(kind.Section) or ():
+			for node in archived.get(kind.Section, ()):
 				yield ITEM_CLASSES[kind].Parse(node, parent=self)
 
 	def History(self, itemId: ItemId) -> list[str]:
@@ -931,9 +931,9 @@ class Archive(YAMLFile):
 		:returns:      One sentence per event, e.g. ``T121 was renumbered to T7 on 2026-12-01T10:00:00Z.``
 		"""
 		events = []
-		for entry in reversed(self._root.get("renumberings") or ()):
+		for entry in reversed(self._root.get("renumberings", ())):
 			at = entry["at"]
-			if (newId := (entry.get("mapping") or {}).get(str(itemId))) is not None:
+			if (newId := entry.get("mapping", {}).get(str(itemId))) is not None:
 				events.append(f"{itemId} was renumbered to {newId} on {at}.")
 			for item in self._ArchivedItems(entry):
 				if str(item.YAMLNode["id"]) == str(itemId):
@@ -948,7 +948,7 @@ class Archive(YAMLFile):
 		:param itemId: The ID.
 		:returns:      The archived item, or ``None``.
 		"""
-		for entry in reversed(self._root.get("renumberings") or ()):
+		for entry in reversed(self._root.get("renumberings", ())):
 			for item in self._ArchivedItems(entry):
 				if str(item.YAMLNode["id"]) == str(itemId):
 					return item

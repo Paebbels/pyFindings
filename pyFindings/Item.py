@@ -186,7 +186,7 @@ class Node(metaclass=ExtendedType, slots=True):
 		:param key: The key.
 		:returns:   A copy of the list; empty if the key is missing.
 		"""
-		return [str(value) for value in self._node.get(key) or ()]
+		return [str(value) for value in self._node.get(key, ())]
 
 	def _Set(self, key: str, value: Any) -> None:
 		"""
@@ -1014,7 +1014,7 @@ class WorkItem(EstimatedItem):
 
 		:returns: The pipeline runs, in the file's order.
 		"""
-		return [Pipeline.Parse(node, parent=self) for node in self._node.get("pipelines") or ()]
+		return [Pipeline.Parse(node, parent=self) for node in self._node.get("pipelines", ())]
 
 	def GetPipeline(self, url: str) -> Nullable[Pipeline]:
 		"""
@@ -1046,7 +1046,7 @@ class WorkItem(EstimatedItem):
 			raise ex
 
 		pipeline.Parent = self
-		pipelines = list(self._node.get("pipelines") or ())
+		pipelines = list(self._node.get("pipelines", ()))
 		pipelines.append(pipeline.YAMLNode)
 		self._Set("pipelines", pipelines)
 
@@ -1057,8 +1057,8 @@ class WorkItem(EstimatedItem):
 		:param url:            The run's URL.
 		:raises PipelineError: If the item doesn't list a run with this URL.
 		"""
-		pipelines = [node for node in self._node.get("pipelines") or () if node["url"] != url]
-		if len(pipelines) == len(self._node.get("pipelines") or ()):
+		pipelines = [node for node in self._node.get("pipelines", ()) if node["url"] != url]
+		if len(pipelines) == len(self._node.get("pipelines", ())):
 			raise PipelineError(f"{self.Id} doesn't list pipeline '{url}'.", self.Id, url)
 
 		self._Set("pipelines", pipelines)
@@ -1167,7 +1167,7 @@ class Question(Item):
 		"""
 		return {
 			str(label): Proposal.ParseProposal(str(label), node, parent=self)
-			for label, node in (self._node.get("proposals") or {}).items()
+			for label, node in self._node.get("proposals", {}).items()
 		}
 
 	def GetProposal(self, label: str) -> Proposal:
@@ -1180,7 +1180,8 @@ class Question(Item):
 		"""
 		if (proposal := self.Proposals.get(label)) is None:
 			ex = ProposalError(f"{self.Id} has no proposal '{label}'.", self.Id, label)
-			ex.add_note(f"Its proposals: {', '.join(self.Proposals) or 'none'}.")
+			proposals = ", ".join(self.Proposals) if len(self.Proposals) > 0 else "none"
+			ex.add_note(f"Its proposals: {proposals}.")
 			raise ex
 
 		return proposal
@@ -1559,7 +1560,7 @@ class RolloutTarget(Node):
 
 		:returns: The pipeline runs, in the file's order.
 		"""
-		return [Pipeline.Parse(node, parent=self) for node in self._node.get("pipelines") or ()]
+		return [Pipeline.Parse(node, parent=self) for node in self._node.get("pipelines", ())]
 
 	def SetPipeline(self, url: str, result: Nullable[PipelineResult], nextAction: Nullable[NextAction] = None) -> None:
 		"""
@@ -1577,7 +1578,7 @@ class RolloutTarget(Node):
 				raise ex
 
 			pipeline = Pipeline(url, result, nextAction, parent=self)
-			self._Set("pipelines", [*(self._node.get("pipelines") or ()), pipeline.YAMLNode])
+			self._Set("pipelines", [*(self._node.get("pipelines", ())), pipeline.YAMLNode])
 		else:
 			if result is not None:
 				pipeline.Result = result
@@ -1606,7 +1607,7 @@ class Rollout(EstimatedItem):
 		"""
 		return {
 			str(prefix): RolloutTarget.ParseTarget(str(prefix), node, parent=self)
-			for prefix, node in (self._node.get("repositories") or {}).items()
+			for prefix, node in self._node.get("repositories", {}).items()
 		}
 
 	def GetTarget(self, prefix: str) -> RolloutTarget:
@@ -1619,7 +1620,8 @@ class Rollout(EstimatedItem):
 		"""
 		if (target := self.Targets.get(prefix)) is None:
 			ex = TargetError(f"{self.Id} doesn't apply to repository '{prefix}'.", self.Id, prefix)
-			ex.add_note(f"It applies to: {', '.join(self.Targets) or 'none'}. Add it with: findings add-target {self.Id} {prefix}")
+			targets = ", ".join(self.Targets) if len(self.Targets) > 0 else "none"
+			ex.add_note(f"It applies to: {targets}. Add it with: findings add-target {self.Id} {prefix}")
 			raise ex
 
 		return target

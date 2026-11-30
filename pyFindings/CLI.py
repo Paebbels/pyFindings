@@ -666,7 +666,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		description = self._Text(args, "description")
 		status = kind.StatusType.Parse(args.status)
 		priority = Priority.Parse(args.priority)
-		relatedIds = [ItemId.Parse(relatedId) for relatedId in args.related_ids or ()]
+		relatedIds = [ItemId.Parse(relatedId) for relatedId in args.related_ids]
 
 		item = workspace.Change(lambda: workspace.AddItem(
 			workspace.ResolveRepository(self._Repository(args)), kind, args.title,
@@ -737,16 +737,16 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param kinds: The kinds to list.
 		"""
 		knownStatuses = {str(status) for statusType in (FindingStatus, TodoStatus, QuestionStatus) for status in statusType}
-		for status in args.statuses or ():
+		for status in args.statuses:
 			if status not in knownStatuses:
 				ex = InvalidValueError(f"'{status}' is not a status.")
 				ex.add_note(f"Allowed values: {', '.join(sorted(knownStatuses))}.")
 				raise ex
 
-		priorities = {Priority.Parse(priority) for priority in args.priorities or ()}
+		priorities = {Priority.Parse(priority) for priority in args.priorities}
 		minimumPriority = Priority.Parse(args.min_priority)
-		pipelineResults = {PipelineResult.Parse(result) for result in args.pipeline_results or ()}
-		pipelineActions = {NextAction.Parse(action) for action in args.pipeline_actions or ()}
+		pipelineResults = {PipelineResult.Parse(result) for result in args.pipeline_results}
+		pipelineActions = {NextAction.Parse(action) for action in args.pipeline_actions}
 		outputFormat = self._Format(args, ItemListFormat)
 
 		def matches(item: Item) -> bool:
@@ -756,7 +756,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 			:param item: The item.
 			:returns:    ``True``, if the item passes every filter.
 			"""
-			if args.statuses:
+			if len(args.statuses) > 0:
 				if str(item.Status) not in args.statuses:
 					return False
 			elif not args.all and item.IsClosed:
@@ -766,7 +766,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 				return False
 			elif minimumPriority is not None and item.Priority.Rank < minimumPriority.Rank:
 				return False
-			elif args.labels and not set(args.labels) <= set(item.Labels):
+			elif not set(args.labels) <= set(item.Labels):
 				return False
 			elif args.created_by and item.CreatedBy != args.created_by:
 				return False
@@ -800,14 +800,14 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("list", help="List open findings, todos and questions.")
 	@ListOptions
-	@LongValuedFlagList("--kind", dest="kinds", metaName="KIND", help="finding, todo or question; repeat for more.")
+	@LongValuedFlagList("--kind", dest="kinds", metaName="KIND", help="finding, todo, question or rollout; repeat for more.")
 	def HandleList(self, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``list``: items of all or the selected kinds.
 
 		:param args: Parsed arguments.
 		"""
-		kinds = tuple(Kind(str(Kind.Parse(kind))) for kind in args.kinds) if args.kinds else tuple(Kind)
+		kinds = tuple(Kind.Parse(kind) for kind in args.kinds) if len(args.kinds) > 0 else tuple(Kind)
 		self._List(args, kinds)
 
 	@CommandHandler("list-findings", help="List open findings.")
@@ -915,8 +915,8 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param args: Parsed arguments.
 		"""
 		outputFormat = self._Format(args, PipelineListFormat)
-		results = {PipelineResult.Parse(result) for result in args.results or ()}
-		nextActions = {NextAction.Parse(action) for action in args.next_actions or ()}
+		results = {PipelineResult.Parse(result) for result in args.results}
+		nextActions = {NextAction.Parse(action) for action in args.next_actions}
 		workspace = self._Workspace(args)
 
 		rows: list[dict[str, Any]] = []
@@ -996,8 +996,8 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param args: Parsed arguments.
 		"""
 		keys = {"labels": "labels", "locations": "locations", "related_ids": "related-ids", "issues": "related-issues", "prs": "related-pullrequests"}
-		add = {key: getattr(args, f"add_{dest}") for dest, key in keys.items() if getattr(args, f"add_{dest}")}
-		remove = {key: getattr(args, f"remove_{dest}") for dest, key in keys.items() if getattr(args, f"remove_{dest}")}
+		add = {key: getattr(args, f"add_{dest}") for dest, key in keys.items() if len(getattr(args, f"add_{dest}")) > 0}
+		remove = {key: getattr(args, f"remove_{dest}") for dest, key in keys.items() if len(getattr(args, f"remove_{dest}")) > 0}
 		for relatedId in (*add.get("related-ids", ()), *remove.get("related-ids", ())):
 			ItemId.Parse(relatedId)
 
@@ -1135,7 +1135,8 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 			result = workspace.Change(lambda: workspace.Renumber(args.prefix))
 
 		would = "would " if args.dry_run else ""
-		self.WriteNormal(f"{would}archive {len(result.Archived)} closed items: {', '.join(result.Archived) or '-'}")
+		archived = ", ".join(result.Archived) if len(result.Archived) > 0 else "-"
+		self.WriteNormal(f"{would}archive {len(result.Archived)} closed items: {archived}")
 		self.WriteNormal(f"{would}renumber {len(result.Mapping)} items:")
 		for oldId, newId in result.Mapping.items():
 			self.WriteNormal(f"{oldId} -> {newId}", indent=1)
@@ -1327,7 +1328,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		for rollout in rollouts:
 			merged, total = rollout.Progress
 			pending = ", ".join(prefix for prefix, target in rollout.Targets.items() if target.State is not RolloutState.PullRequestMerged)
-			table.AddRow(str(rollout.Id), str(rollout.Status), f"{merged}/{total}", pending or "-", rollout.Title)
+			table.AddRow(str(rollout.Id), str(rollout.Status), f"{merged}/{total}", pending if pending != "" else "-", rollout.Title)
 		self.WriteResult(str(table) if len(table) > 0 else "(no rollouts)")
 
 	@CommandHandler("add-target", help="Add repositories to a rollout.")

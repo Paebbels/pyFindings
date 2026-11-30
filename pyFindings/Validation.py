@@ -60,7 +60,7 @@ from pyTooling.MetaClasses import ExtendedType
 from pyTooling.Versioning  import SemanticVersion
 from pyTooling.Warning     import CriticalWarning, WarningCollector
 
-from pyFindings            import DataDirectoryError, Resources
+from pyFindings            import Resources, SchemaResourceError
 from pyFindings.Database   import Archive, Database, RepositoryIndex, YAMLFile
 from pyFindings.Model      import Counter, ItemId
 
@@ -108,7 +108,7 @@ class Validator(metaclass=ExtendedType, slots=True):
 		"""
 		Initializes a validator from the schema files in :mod:`pyFindings.Resources`: every version of every file type.
 
-		:raises DataDirectoryError: If a schema file can't be read.
+		:raises SchemaResourceError: If a schema file can't be read.
 		"""
 		self._schemas = {}
 		for fileClass in (RepositoryIndex, Database, Archive):
@@ -116,7 +116,7 @@ class Validator(metaclass=ExtendedType, slots=True):
 				try:
 					schema = json_loads(readResourceFile(Resources, fileName))
 				except (ToolingException, OSError, JSONDecodeError) as cause:
-					raise DataDirectoryError(f"JSON schema '{fileName}' can't be read from pyFindings.Resources.") from cause
+					raise SchemaResourceError(str(fileName)) from cause
 
 				self._schemas[(fileClass, version)] = Draft202012Validator(schema)
 

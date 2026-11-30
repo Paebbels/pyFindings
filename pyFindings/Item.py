@@ -50,7 +50,7 @@ from pyTooling.Common         import getFullyQualifiedName
 from pyTooling.Decorators     import export, readonly
 from pyTooling.MetaClasses    import ExtendedType
 
-from pyFindings               import ItemError
+from pyFindings               import PipelineError, ProposalError, TargetError
 from pyFindings.Model         import Effort, ItemId, Kind, Location, RolloutState, RolloutStatus, NextAction, \
                                      PipelineResult, Priority, QuestionStatus, Status, Timestamp
 
@@ -1029,10 +1029,10 @@ class WorkItem(EstimatedItem):
 		"""
 		Add a pipeline run.
 
-		:param pipeline:    The pipeline run.
-		:raises ValueError: If parameter 'pipeline' is None.
-		:raises TypeError:  If parameter 'pipeline' is not of type :class:`Pipeline`.
-		:raises ItemError:  If the item lists a run with this URL already.
+		:param pipeline:       The pipeline run.
+		:raises ValueError:    If parameter 'pipeline' is None.
+		:raises TypeError:     If parameter 'pipeline' is not of type :class:`Pipeline`.
+		:raises PipelineError: If the item lists a run with this URL already.
 		"""
 		if pipeline is None:
 			raise ValueError("Parameter 'pipeline' is None.")
@@ -1041,7 +1041,7 @@ class WorkItem(EstimatedItem):
 			ex.add_note(f"Got type '{getFullyQualifiedName(pipeline)}'.")
 			raise ex
 		elif self.GetPipeline(pipeline.Url) is not None:
-			ex = ItemError(f"{self.Id} lists pipeline '{pipeline.Url}' already.")
+			ex = PipelineError(f"{self.Id} lists pipeline '{pipeline.Url}' already.", self.Id, pipeline.Url)
 			ex.add_note("Use 'update-pipeline' to change it.")
 			raise ex
 
@@ -1054,12 +1054,12 @@ class WorkItem(EstimatedItem):
 		"""
 		Remove a pipeline run.
 
-		:param url:        The run's URL.
-		:raises ItemError: If the item doesn't list a run with this URL.
+		:param url:            The run's URL.
+		:raises PipelineError: If the item doesn't list a run with this URL.
 		"""
 		pipelines = [node for node in self._node.get("pipelines") or () if node["url"] != url]
 		if len(pipelines) == len(self._node.get("pipelines") or ()):
-			raise ItemError(f"{self.Id} doesn't list pipeline '{url}'.")
+			raise PipelineError(f"{self.Id} doesn't list pipeline '{url}'.", self.Id, url)
 
 		self._Set("pipelines", pipelines)
 
@@ -1174,12 +1174,12 @@ class Question(Item):
 		"""
 		Return a proposal.
 
-		:param label:      The label.
-		:returns:          The proposal.
-		:raises ItemError: If the question has no proposal with this label.
+		:param label:          The label.
+		:returns:              The proposal.
+		:raises ProposalError: If the question has no proposal with this label.
 		"""
 		if (proposal := self.Proposals.get(label)) is None:
-			ex = ItemError(f"{self.Id} has no proposal '{label}'.")
+			ex = ProposalError(f"{self.Id} has no proposal '{label}'.", self.Id, label)
 			ex.add_note(f"Its proposals: {', '.join(self.Proposals) or 'none'}.")
 			raise ex
 
@@ -1189,12 +1189,12 @@ class Question(Item):
 		"""
 		Return a proposal that wasn't withdrawn.
 
-		:param label:      The label.
-		:returns:          The proposal.
-		:raises ItemError: If there is no such proposal, or it was withdrawn.
+		:param label:          The label.
+		:returns:              The proposal.
+		:raises ProposalError: If there is no such proposal, or it was withdrawn.
 		"""
 		if (proposal := self.GetProposal(label)).IsWithdrawn:
-			raise ItemError(f"Proposal {label} of {self.Id} was withdrawn.")
+			raise ProposalError(f"Proposal {label} of {self.Id} was withdrawn.", self.Id, label)
 
 		return proposal
 
@@ -1202,14 +1202,14 @@ class Question(Item):
 		"""
 		Add a proposal with the next free label.
 
-		:param title:       One-line title.
-		:param description: Optional, Markdown description.
-		:returns:           The new proposal.
-		:raises ItemError:  If the question has :data:`MAXIMUM_PROPOSALS` proposals already.
+		:param title:          One-line title.
+		:param description:    Optional, Markdown description.
+		:returns:              The new proposal.
+		:raises ProposalError: If the question has :data:`MAXIMUM_PROPOSALS` proposals already.
 		"""
 		proposals = self._node.get("proposals") or CommentedMap()
 		if len(proposals) >= MAXIMUM_PROPOSALS:
-			raise ItemError(f"{self.Id} has {MAXIMUM_PROPOSALS} proposals already, one per label A to Z.")
+			raise ProposalError(f"{self.Id} has {MAXIMUM_PROPOSALS} proposals already, one per label A to Z.", self.Id, "Z")
 
 		proposal = Proposal(chr(ord("A") + len(proposals)), title, description, parent=self)
 		proposals[proposal.Label] = proposal.YAMLNode
@@ -1221,8 +1221,8 @@ class Question(Item):
 		"""
 		Withdraw a proposal. Its label isn't reused; a recommendation of it is removed.
 
-		:param label:      The label.
-		:raises ItemError: If the question has no proposal with this label.
+		:param label:          The label.
+		:raises ProposalError: If the question has no proposal with this label.
 		"""
 		self.GetProposal(label).Withdraw()
 		if self._Get("recommended") == label:
@@ -1251,10 +1251,10 @@ class Question(Item):
 		"""
 		Recommend a proposal.
 
-		:param label:       The label.
-		:param reason:      Markdown text: why this proposal.
-		:raises ItemError:  If there is no such proposal, or it was withdrawn.
-		:raises ValueError: If the reason is empty.
+		:param label:          The label.
+		:param reason:         Markdown text: why this proposal.
+		:raises ProposalError: If there is no such proposal, or it was withdrawn.
+		:raises ValueError:    If the reason is empty.
 		"""
 		self._GetActiveProposal(label)
 		if reason is None or reason.strip() == "":
@@ -1289,11 +1289,11 @@ class Question(Item):
 		"""
 		Record the answer and close the question as ``answered``.
 
-		:param chosen:      Optional, the label of the chosen proposal.
-		:param answer:      Optional, the Markdown answer.
-		:param answeredBy:  Who answered.
-		:raises ValueError: If neither a proposal is chosen nor an answer is given.
-		:raises ItemError:  If the chosen proposal doesn't exist or was withdrawn.
+		:param chosen:         Optional, the label of the chosen proposal.
+		:param answer:         Optional, the Markdown answer.
+		:param answeredBy:     Who answered.
+		:raises ValueError:    If neither a proposal is chosen nor an answer is given.
+		:raises ProposalError: If the chosen proposal doesn't exist or was withdrawn.
 		"""
 		if chosen is None and (answer is None or answer.strip() == ""):
 			ex = ValueError("Answer without a chosen proposal and without a text.")
@@ -1613,12 +1613,12 @@ class Rollout(EstimatedItem):
 		"""
 		Return the target of a repository.
 
-		:param prefix:     The repository's prefix.
-		:returns:          The target.
-		:raises ItemError: If the rollout doesn't apply to the repository.
+		:param prefix:       The repository's prefix.
+		:returns:            The target.
+		:raises TargetError: If the rollout doesn't apply to the repository.
 		"""
 		if (target := self.Targets.get(prefix)) is None:
-			ex = ItemError(f"{self.Id} doesn't apply to repository '{prefix}'.")
+			ex = TargetError(f"{self.Id} doesn't apply to repository '{prefix}'.", self.Id, prefix)
 			ex.add_note(f"It applies to: {', '.join(self.Targets) or 'none'}. Add it with: findings add-target {self.Id} {prefix}")
 			raise ex
 
@@ -1628,13 +1628,13 @@ class Rollout(EstimatedItem):
 		"""
 		Add a repository in state ``pending``.
 
-		:param prefix:     The repository's prefix.
-		:returns:          The new target.
-		:raises ItemError: If the rollout applies to the repository already.
+		:param prefix:       The repository's prefix.
+		:returns:            The new target.
+		:raises TargetError: If the rollout applies to the repository already.
 		"""
 		repositories = self._node.get("repositories") or CommentedMap()
 		if prefix in repositories:
-			raise ItemError(f"{self.Id} applies to repository '{prefix}' already.")
+			raise TargetError(f"{self.Id} applies to repository '{prefix}' already.", self.Id, prefix)
 
 		target = RolloutTarget(prefix, parent=self)
 		repositories[prefix] = target.YAMLNode
@@ -1647,8 +1647,8 @@ class Rollout(EstimatedItem):
 		"""
 		Remove a repository.
 
-		:param prefix:     The repository's prefix.
-		:raises ItemError: If the rollout doesn't apply to the repository.
+		:param prefix:       The repository's prefix.
+		:raises TargetError: If the rollout doesn't apply to the repository.
 		"""
 		self.GetTarget(prefix)
 		repositories = self._node["repositories"]

@@ -35,7 +35,7 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 
 from pyTooling.Testing        import Testcase
 
-from pyFindings               import FindingsException, ItemError
+from pyFindings               import FindingsException, ProposalError
 from pyFindings.Database      import Database, YAMLFile
 from pyFindings.Item          import Question, Todo
 from pyFindings.Model         import ItemId, Priority, TodoStatus
@@ -110,9 +110,10 @@ class Questions(Testcase):
 		"""An unknown proposal is an error listing the existing ones."""
 		question = Question(ItemId.Parse("VM-Q1"), "Which?")
 		question.AddProposal("First")
-		with self.assertRaises(ItemError) as context:
+		with self.assertRaises(ProposalError) as context:
 			question.Recommend("Z", "Why not.")
 
+		self.assertEqual((ItemId.Parse("VM-Q1"), "Z"), (context.exception.Id, context.exception.Label))
 		self.assertEqual(["Its proposals: A."], context.exception.__notes__)
 
 

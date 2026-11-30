@@ -44,7 +44,10 @@ from pyTooling.Decorators  import export, readonly
 from pyTooling.MetaClasses import ExtendedType
 from pyTooling.Warning     import WarningCollector
 
-from pyFindings            import DataDirectoryError, InvalidValueError, ItemError, RepositoryError, ValidationError
+from pyFindings            import DataDirectoryLockedError, DataDirectoryNotFoundError, DataFileError, InvalidValueError, \
+                                  LabelInUseError, NoRepositorySelectedError, PipelineError, PrefixInUseError, \
+                                  RepositoryExistsError, UnknownItemError, UnknownPrefixError, UnknownRepositoryError, \
+                                  ValidationError, WrongKindError
 from pyFindings.Database   import ARCHIVE_SUFFIX, DATABASE_SUFFIX, INDEX_FILE_NAME, Archive, Database, Repository, \
                                   RepositoryIndex, YAMLFile
 from pyFindings.Git        import GitWorkingCopy
@@ -139,12 +142,12 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Initializes a workspace on a data directory.
 
-		:param directory:           The data directory.
-		:param author:              Optional, default value of ``created-by``. Default: :meth:`DefaultAuthor`.
-		:raises ValueError:         If parameter 'directory' is None.
-		:raises TypeError:          If parameter 'directory' is not of type :class:`~pathlib.Path`.
-		:raises TypeError:          If parameter 'author' is not of type :class:`str`.
-		:raises DataDirectoryError: If the data directory doesn't exist.
+		:param directory:                   The data directory.
+		:param author:                      Optional, default value of ``created-by``. Default: :meth:`DefaultAuthor`.
+		:raises ValueError:                 If parameter 'directory' is None.
+		:raises TypeError:                  If parameter 'directory' is not of type :class:`~pathlib.Path`.
+		:raises TypeError:                  If parameter 'author' is not of type :class:`str`.
+		:raises DataDirectoryNotFoundError: If the data directory doesn't exist.
 		"""
 		if directory is None:
 			raise ValueError("Parameter 'directory' is None.")
@@ -153,7 +156,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 			ex.add_note(f"Got type '{getFullyQualifiedName(directory)}'.")
 			raise ex
 		elif not directory.is_dir():
-			raise DataDirectoryError(f"Data directory '{directory}' doesn't exist.")
+			raise DataDirectoryNotFoundError(directory)
 
 		if author is not None and not isinstance(author, str):
 			ex = TypeError("Parameter 'author' is not of type 'str'.")
@@ -175,12 +178,12 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		Order: ``explicit``, ``$FINDINGS_DIR``, then the nearest :data:`DATA_DIRECTORY_NAME` folder in ``start`` or one of
 		its parents.
 
-		:param explicit:            Optional, a directory given on the command line.
-		:param start:               Optional, where the upward search starts. Default: the current directory.
-		:returns:                   The data directory.
-		:raises TypeError:          If parameter 'explicit' is not of type :class:`~pathlib.Path`.
-		:raises TypeError:          If parameter 'start' is not of type :class:`~pathlib.Path`.
-		:raises DataDirectoryError: If no data directory is found.
+		:param explicit:                    Optional, a directory given on the command line.
+		:param start:                       Optional, where the upward search starts. Default: the current directory.
+		:returns:                           The data directory.
+		:raises TypeError:                  If parameter 'explicit' is not of type :class:`~pathlib.Path`.
+		:raises TypeError:                  If parameter 'start' is not of type :class:`~pathlib.Path`.
+		:raises DataDirectoryNotFoundError: If no data directory is found.
 		"""
 		for name, value in (
 			("explicit", explicit),
@@ -204,7 +207,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 			if (candidate := directory / DATA_DIRECTORY_NAME).is_dir():
 				return candidate
 
-		ex = DataDirectoryError(f"No '{DATA_DIRECTORY_NAME}' folder found in '{start}' or its parents.")
+		ex = DataDirectoryNotFoundError(start, searchedParents=True)
 		ex.add_note(f"Create one in the workspace root (e.g. mkdir /work/{DATA_DIRECTORY_NAME}), or set FINDINGS_DIR.")
 		raise ex
 
@@ -262,16 +265,16 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Run a change while holding the data directory's lock, then commit it.
 
-		:param action:              The change.
-		:returns:                   The action's result.
-		:raises DataDirectoryError: If another process holds the lock for longer than :data:`LOCK_TIMEOUT` seconds.
-		:raises ValidationError:    If the change would make a file invalid; nothing is written then.
+		:param action:                    The change.
+		:returns:                         The action's result.
+		:raises DataDirectoryLockedError: If another process holds the lock for longer than :data:`LOCK_TIMEOUT` seconds.
+		:raises ValidationError:          If the change would make a file invalid; nothing is written then.
 		"""
 		try:
 			lock = FileLock(self._directory / LOCK_FILE_NAME, LOCK_TIMEOUT)
 			lock.__enter__()
 		except FileLockError as cause:
-			ex = DataDirectoryError(f"Data directory '{self._directory}' is locked by another findings process.")
+			ex = DataDirectoryLockedError(self._directory, LOCK_TIMEOUT)
 			ex.add_note(f"Waited {LOCK_TIMEOUT} seconds. A change takes a fraction of a second, so the lock may be stale.")
 			raise ex from cause
 
@@ -342,12 +345,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 				self.Validate(file)
 
 		if len(problems) > 0:
-			ex = ValidationError("Change would make the data invalid - nothing was written.")
-			for problem in problems:
-				ex.add_note(str(problem))
-				for note in getattr(problem, "__notes__", ()):
-					ex.add_note(f"  {note}")
-			raise ex
+			raise ValidationError(problems)
 
 		for file in dirty:
 			file.Write()
@@ -378,14 +376,14 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Return a repository's database, loading it on first use.
 
-		:param name:                Repository name.
-		:returns:                   The database.
-		:raises DataDirectoryError: If the database file is missing.
+		:param name:           Repository name.
+		:returns:              The database.
+		:raises DataFileError: If the database file is missing.
 		"""
 		if (database := self._databases.get(name)) is None:
 			path = self.DatabasePath(name)
 			if not path.exists():
-				ex = DataDirectoryError(f"Database '{path}' is missing.")
+				ex = DataFileError(f"Database '{path}' is missing.", path)
 				ex.add_note(f"'{name}' is registered in {INDEX_FILE_NAME}.")
 				raise ex
 
@@ -424,12 +422,12 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Return the database of a prefix.
 
-		:param prefix:           The prefix.
-		:returns:                The database.
-		:raises RepositoryError: If the prefix isn't registered.
+		:param prefix:              The prefix.
+		:returns:                   The database.
+		:raises UnknownPrefixError: If the prefix isn't registered.
 		"""
 		if (repository := self.Index.GetByPrefix(prefix)) is None:
-			ex = RepositoryError(f"Repository prefix '{prefix}' isn't registered.")
+			ex = UnknownPrefixError(prefix)
 			ex.add_note(f"Registered: {', '.join(sorted(self.Index.Repositories)) or 'none'}. See: findings repos")
 			raise ex
 
@@ -441,11 +439,12 @@ class Workspace(metaclass=ExtendedType, slots=True):
 
 		Order: ``selector``, ``$FINDINGS_REPO``, then the git working copy containing ``start``.
 
-		:param selector:         Optional, a repository name or prefix.
-		:param start:            Optional, where the search for a git working copy starts. Default: current directory.
-		:returns:                The database.
-		:raises TypeError:       If parameter 'selector' is not of type :class:`str`.
-		:raises RepositoryError: If no repository is selected, or it isn't registered.
+		:param selector:                   Optional, a repository name or prefix.
+		:param start:                      Optional, where the search for a git working copy starts. Default: current directory.
+		:returns:                          The database.
+		:raises TypeError:                 If parameter 'selector' is not of type :class:`str`.
+		:raises NoRepositorySelectedError: If no repository is given and the directory isn't inside a git working copy.
+		:raises UnknownRepositoryError:    If the repository isn't registered.
 		"""
 		if selector is not None and not isinstance(selector, str):
 			ex = TypeError("Parameter 'selector' is not of type 'str'.")
@@ -455,15 +454,16 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		if selector is None and (fromEnvironment := environ.get("FINDINGS_REPO", "")) != "":
 			selector = fromEnvironment
 		if selector is None:
-			if (workingCopy := GitWorkingCopy.Find(Path.cwd() if start is None else start)) is None:
-				ex = RepositoryError("No repository selected: not inside a git working copy.")
-				ex.add_note("Use --repo=NAME|PREFIX or set FINDINGS_REPO.")
-				raise ex
+			directory = Path.cwd() if start is None else start
+			if (workingCopy := GitWorkingCopy.Find(directory)) is None:
+				error = NoRepositorySelectedError(directory)
+				error.add_note("Use --repo=NAME|PREFIX or set FINDINGS_REPO.")
+				raise error
 
 			selector = workingCopy.Name
 
 		if (repository := self.Index.Lookup(selector)) is None:
-			ex = RepositoryError(f"Repository '{selector}' isn't registered.")
+			ex = UnknownRepositoryError(selector)
 			ex.add_note(f"Register it with: findings init --repo={selector} --prefix=XY")
 			raise ex
 
@@ -476,20 +476,21 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		Without ``path``, a git working copy named like the repository next to the data directory is used, if there is
 		one. Without ``remote``, the URL of the working copy's ``origin`` is read from ``.git/config``.
 
-		:param name:               Repository name.
-		:param prefix:             Its ID prefix.
-		:param path:               Optional, local path of the git working copy; ``None`` for a repository without one,
-		                           like a cross-repository collection.
-		:param remote:             Optional, URL of the upstream remote.
-		:returns:                  The new database.
-		:raises ValueError:        If parameter 'name' is None.
-		:raises TypeError:         If parameter 'name' is not of type :class:`str`.
-		:raises InvalidValueError: If parameter 'name' isn't a repository name.
-		:raises ValueError:        If parameter 'prefix' is None.
-		:raises TypeError:         If parameter 'prefix' is not of type :class:`str`.
-		:raises InvalidValueError: If parameter 'prefix' isn't 1 to 6 upper-case letters.
-		:raises TypeError:         If parameter 'path' is not of type :class:`~pathlib.Path`.
-		:raises RepositoryError:   If the name or prefix is registered already, or the database file exists.
+		:param name:                   Repository name.
+		:param prefix:                 Its ID prefix.
+		:param path:                   Optional, local path of the git working copy; ``None`` for a repository without one,
+		                               like a cross-repository collection.
+		:param remote:                 Optional, URL of the upstream remote.
+		:returns:                      The new database.
+		:raises ValueError:            If parameter 'name' is None.
+		:raises TypeError:             If parameter 'name' is not of type :class:`str`.
+		:raises InvalidValueError:     If parameter 'name' isn't a repository name.
+		:raises ValueError:            If parameter 'prefix' is None.
+		:raises TypeError:             If parameter 'prefix' is not of type :class:`str`.
+		:raises InvalidValueError:     If parameter 'prefix' isn't 1 to 6 upper-case letters.
+		:raises TypeError:             If parameter 'path' is not of type :class:`~pathlib.Path`.
+		:raises RepositoryExistsError: If the name is registered already, or the database file exists.
+		:raises PrefixInUseError:      If the prefix is registered already.
 		"""
 		if name is None:
 			raise ValueError("Parameter 'name' is None.")
@@ -519,11 +520,11 @@ class Workspace(metaclass=ExtendedType, slots=True):
 			raise ex
 
 		if self.Index.Lookup(name) is not None:
-			raise RepositoryError(f"Repository '{name}' is registered already.")
+			raise RepositoryExistsError(name)
 		elif (other := self.Index.GetByPrefix(prefix)) is not None:
-			raise RepositoryError(f"Prefix '{prefix}' is used by '{other.Name}' already.")
+			raise PrefixInUseError(prefix, other.Name)
 		elif (databasePath := self.DatabasePath(name)).exists():
-			error = RepositoryError(f"File '{databasePath}' exists, but isn't registered.")
+			error = RepositoryExistsError(name, f"File '{databasePath}' exists, but isn't registered.")
 			error.add_note("Register it by hand in repositories.yaml, or remove it.")
 			raise error
 
@@ -543,13 +544,14 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		Remove the declaration of a label that no item uses.
 
 		:param label:              The label.
-		:raises InvalidValueError: If the label isn't declared, or items use it. |br|
+		:raises LabelInUseError:   If items use the label. |br|
 		                           The note lists the items using it.
+		:raises UnknownLabelError: If the label isn't declared.
 		"""
-		users = [str(item.Id) for database in self.AllDatabases() for item in database.Items() if label in item.Labels]
-		if users:
-			ex = InvalidValueError(f"Label '{label}' is used by {len(users)} items.")
-			ex.add_note(f"Used by: {', '.join(users)}.")
+		users = [item.Id for database in self.AllDatabases() for item in database.Items() if label in item.Labels]
+		if len(users) > 0:
+			ex = LabelInUseError(label, users)
+			ex.add_note(f"Used by: {', '.join(str(user) for user in users)}.")
 			ex.add_note(f"Remove it first, e.g. findings update {users[0]} --remove-label={label}")
 			raise ex
 
@@ -561,13 +563,13 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Find an item by ID in the database of its prefix.
 
-		:param itemId:           The ID.
-		:returns:                The item.
-		:raises ValueError:      If parameter 'itemId' is None.
-		:raises TypeError:       If parameter 'itemId' is not of type :class:`~pyFindings.Model.ItemId`.
-		:raises RepositoryError: If the ID's prefix isn't registered.
-		:raises ItemError:       If no such item exists. |br|
-		                         A note per event tells what renumbering did to the ID.
+		:param itemId:              The ID.
+		:returns:                   The item.
+		:raises ValueError:         If parameter 'itemId' is None.
+		:raises TypeError:          If parameter 'itemId' is not of type :class:`~pyFindings.Model.ItemId`.
+		:raises UnknownPrefixError: If the ID's prefix isn't registered.
+		:raises UnknownItemError:   If no such item exists. |br|
+		                            A note per event tells what renumbering did to the ID.
 		"""
 		if itemId is None:
 			raise ValueError("Parameter 'itemId' is None.")
@@ -580,7 +582,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		if (item := database.GetItem(itemId)) is not None:
 			return item
 
-		ex = ItemError(f"No item {itemId} in '{database.Path.name}'.")
+		ex = UnknownItemError(itemId, database.Path)
 		for event in self.History(itemId):
 			ex.add_note(event)
 		raise ex
@@ -589,14 +591,15 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Find an item and check its type.
 
-		:param itemId:     The ID.
-		:param itemType:   The class the item must be an instance of.
-		:param what:       The kind for the message, e.g. ``question``.
-		:returns:          The item.
-		:raises ItemError: If the item doesn't exist or is of another kind.
+		:param itemId:            The ID.
+		:param itemType:          The class the item must be an instance of.
+		:param what:              The kind for the message, e.g. ``question``.
+		:returns:                 The item.
+		:raises UnknownItemError: If the item doesn't exist.
+		:raises WrongKindError:   If the item is of another kind.
 		"""
 		if not isinstance(item := self.Locate(itemId), itemType):
-			raise ItemError(f"{itemId} is a {item.KIND}, not a {what}.")
+			raise WrongKindError(itemId, item.KIND, what)
 
 		return item
 
@@ -683,31 +686,31 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Create a finding, todo or question.
 
-		:param database:           The repository's database.
-		:param kind:               The kind of item.
-		:param title:              One-line title.
-		:param status:             Optional, initial status. Default: ``open``.
-		:param priority:           Optional, priority. Default: ``medium``.
-		:param labels:             Optional, labels.
-		:param description:        Optional, Markdown description.
-		:param locations:          Optional, code locations ``path[:line[-line]][@commit]``. A location without a commit
-		                           is pinned to the commit checked out in the repository's working copy, if it is known.
-		:param relatedIds:         Optional, related items, also of other repositories; back-references are added.
-		:param issues:             Optional, related issues.
-		:param pullRequests:       Optional, related pull requests.
-		:param proposals:          Optional, titles of proposals (questions only); labelled A, B, C ...
-		:param author:             Optional, ``created-by``. Default: the workspace's :attr:`Author`.
-		:param effort:             Optional, estimated effort (findings, todos and rollouts).
-		:param targets:            Optional, prefixes of the repositories a rollout applies to (rollouts only).
-		:returns:                  The new item.
-		:raises ValueError:        If parameter 'database' is None.
-		:raises TypeError:         If parameter 'database' is not of type :class:`~pyFindings.Database.Database`.
-		:raises ValueError:        If parameter 'kind' is None.
-		:raises TypeError:         If parameter 'kind' is not of type :class:`~pyFindings.Model.Kind`.
-		:raises InvalidValueError: If proposals are given for a finding or todo.
-		:raises InvalidValueError: If an effort is given for a question.
-		:raises InvalidValueError: If target repositories are given for another kind than a rollout.
-		:raises RepositoryError:   If a target repository isn't registered.
+		:param database:            The repository's database.
+		:param kind:                The kind of item.
+		:param title:               One-line title.
+		:param status:              Optional, initial status. Default: ``open``.
+		:param priority:            Optional, priority. Default: ``medium``.
+		:param labels:              Optional, labels.
+		:param description:         Optional, Markdown description.
+		:param locations:           Optional, code locations ``path[:line[-line]][@commit]``. A location without a commit
+		                            is pinned to the commit checked out in the repository's working copy, if it is known.
+		:param relatedIds:          Optional, related items, also of other repositories; back-references are added.
+		:param issues:              Optional, related issues.
+		:param pullRequests:        Optional, related pull requests.
+		:param proposals:           Optional, titles of proposals (questions only); labelled A, B, C ...
+		:param author:              Optional, ``created-by``. Default: the workspace's :attr:`Author`.
+		:param effort:              Optional, estimated effort (findings, todos and rollouts).
+		:param targets:             Optional, prefixes of the repositories a rollout applies to (rollouts only).
+		:returns:                   The new item.
+		:raises ValueError:         If parameter 'database' is None.
+		:raises TypeError:          If parameter 'database' is not of type :class:`~pyFindings.Database.Database`.
+		:raises ValueError:         If parameter 'kind' is None.
+		:raises TypeError:          If parameter 'kind' is not of type :class:`~pyFindings.Model.Kind`.
+		:raises InvalidValueError:  If proposals are given for a finding or todo.
+		:raises InvalidValueError:  If an effort is given for a question.
+		:raises InvalidValueError:  If target repositories are given for another kind than a rollout.
+		:raises UnknownPrefixError: If a target repository isn't registered.
 		"""
 		if database is None:
 			raise ValueError("Parameter 'database' is None.")
@@ -783,8 +786,8 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:param remove:             Optional, values to remove, by list key. A location without a commit removes the
 		                           location with any commit.
 		:returns:                  The item.
-		:raises ItemError:         If the item doesn't exist, an answer is given for another kind than a question, or an
-		                           effort for a question.
+		:raises UnknownItemError:  If the item doesn't exist.
+		:raises WrongKindError:    If an answer is given for another kind than a question, or an effort for a question.
 		:raises InvalidValueError: If a value isn't allowed.
 		"""
 		item = self.Locate(itemId)
@@ -803,12 +806,12 @@ class Workspace(metaclass=ExtendedType, slots=True):
 			item.Status = status
 		if answer is not None:
 			if not isinstance(item, Question):
-				raise ItemError(f"{itemId} is a {item.KIND}; only questions have an answer.")
+				raise WrongKindError(itemId, item.KIND, "question")
 
 			item.Answer = answer
 		if effort is not None:
 			if not isinstance(item, EstimatedItem):
-				raise ItemError(f"{itemId} is a {item.KIND}; it has no effort estimate.")
+				raise WrongKindError(itemId, item.KIND, "finding, todo or rollout")
 
 			item.Effort = effort
 
@@ -873,15 +876,15 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Create a todo for a finding; both are linked.
 
-		:param findingId:  The finding.
-		:param title:      Optional, title of the todo. Default: the finding's title.
-		:param priority:   Optional, priority of the todo. Default: the finding's priority.
-		:returns:          The todo.
-		:raises ItemError: If the item isn't a finding.
+		:param findingId:       The finding.
+		:param title:           Optional, title of the todo. Default: the finding's title.
+		:param priority:        Optional, priority of the todo. Default: the finding's priority.
+		:returns:               The todo.
+		:raises WrongKindError: If the item isn't a finding.
 		"""
 		finding = self.Locate(findingId)
 		if finding.KIND is not Kind.Finding:
-			raise ItemError(f"{findingId} is a {finding.KIND}, not a finding.")
+			raise WrongKindError(findingId, finding.KIND, "finding")
 
 		return self.AddItem(
 			self.DatabaseOfPrefix(findingId.Prefix), Kind.Todo,
@@ -909,9 +912,10 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Find a question.
 
-		:param itemId:     The ID.
-		:returns:          The question.
-		:raises ItemError: If the item doesn't exist or isn't a question.
+		:param itemId:            The ID.
+		:returns:                 The question.
+		:raises UnknownItemError: If the item doesn't exist.
+		:raises WrongKindError:   If the item isn't a question.
 		"""
 		question = self._LocateKind(itemId, Question, "question")
 		assert isinstance(question, Question)
@@ -1001,9 +1005,10 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Find a finding or todo.
 
-		:param itemId:     The ID.
-		:returns:          The finding or todo.
-		:raises ItemError: If the item doesn't exist or is a question.
+		:param itemId:            The ID.
+		:returns:                 The finding or todo.
+		:raises UnknownItemError: If the item doesn't exist.
+		:raises WrongKindError:   If the item is a question.
 		"""
 		item = self._LocateKind(itemId, WorkItem, "finding or todo")
 		assert isinstance(item, WorkItem)
@@ -1021,12 +1026,12 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Add an investigated CI run to a finding or todo.
 
-		:param itemId:     The finding or todo.
-		:param url:        The run's URL; identifies the entry.
-		:param result:     The run's result.
-		:param nextAction: Optional, what to do next.
-		:param comment:    Optional, Markdown comment.
-		:raises ItemError: If the item is a question, or lists the run already.
+		:param itemId:         The finding or todo.
+		:param url:            The run's URL; identifies the entry.
+		:param result:         The run's result.
+		:param nextAction:     Optional, what to do next.
+		:param comment:        Optional, Markdown comment.
+		:raises PipelineError: If the item is a question, or lists the run already.
 		"""
 		item = self._LocateWorkItem(itemId)
 		item.AddPipeline(Pipeline(url, result, nextAction, comment))
@@ -1043,16 +1048,16 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Update an investigated CI run of a finding or todo; ``checked-at`` is set to now.
 
-		:param itemId:     The finding or todo.
-		:param url:        The run's URL.
-		:param result:     Optional, the new result.
-		:param nextAction: Optional, what to do next.
-		:param comment:    Optional, Markdown comment; an empty text removes it.
-		:raises ItemError: If the item is a question, or doesn't list the run.
+		:param itemId:         The finding or todo.
+		:param url:            The run's URL.
+		:param result:         Optional, the new result.
+		:param nextAction:     Optional, what to do next.
+		:param comment:        Optional, Markdown comment; an empty text removes it.
+		:raises PipelineError: If the item is a question, or doesn't list the run.
 		"""
 		item = self._LocateWorkItem(itemId)
 		if (pipeline := item.GetPipeline(url)) is None:
-			ex = ItemError(f"{itemId} doesn't list pipeline '{url}'.")
+			ex = PipelineError(f"{itemId} doesn't list pipeline '{url}'.", itemId, url)
 			ex.add_note("Use 'add-pipeline' to add it.")
 			raise ex
 
@@ -1069,9 +1074,9 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Remove an investigated CI run from a finding or todo.
 
-		:param itemId:     The finding or todo.
-		:param url:        The run's URL.
-		:raises ItemError: If the item doesn't list the run.
+		:param itemId:         The finding or todo.
+		:param url:            The run's URL.
+		:raises PipelineError: If the item doesn't list the run.
 		"""
 		item = self._LocateWorkItem(itemId)
 		item.RemovePipeline(url)
@@ -1083,9 +1088,10 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Find a rollout.
 
-		:param itemId:     The ID.
-		:returns:          The rollout.
-		:raises ItemError: If the item doesn't exist or isn't a rollout.
+		:param itemId:            The ID.
+		:returns:                 The rollout.
+		:raises UnknownItemError: If the item doesn't exist.
+		:raises WrongKindError:   If the item isn't a rollout.
 		"""
 		rollout = self._LocateKind(itemId, Rollout, "rollout")
 		assert isinstance(rollout, Rollout)
@@ -1096,10 +1102,10 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Add repositories to a rollout, in state ``pending``.
 
-		:param rolloutId:        The rollout.
-		:param prefixes:         The repositories' prefixes.
-		:raises RepositoryError: If a repository isn't registered.
-		:raises ItemError:       If the rollout applies to a repository already.
+		:param rolloutId:           The rollout.
+		:param prefixes:            The repositories' prefixes.
+		:raises UnknownPrefixError: If a repository isn't registered.
+		:raises TargetError:        If the rollout applies to a repository already.
 		"""
 		rollout = self._LocateRollout(rolloutId)
 		for prefix in prefixes:
@@ -1111,9 +1117,9 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		"""
 		Remove a repository from a rollout.
 
-		:param rolloutId:  The rollout.
-		:param prefix:     The repository's prefix.
-		:raises ItemError: If the rollout doesn't apply to the repository.
+		:param rolloutId:    The rollout.
+		:param prefix:       The repository's prefix.
+		:raises TargetError: If the rollout doesn't apply to the repository.
 		"""
 		rollout = self._LocateRollout(rolloutId)
 		rollout.RemoveTarget(prefix)
@@ -1145,7 +1151,7 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:param pipelineResult:     Optional, the run's result; required for a new run.
 		:param nextAction:         Optional, what to do next about the run.
 		:returns:                  The rollout.
-		:raises ItemError:         If the rollout doesn't apply to the repository.
+		:raises TargetError:       If the rollout doesn't apply to the repository.
 		:raises InvalidValueError: If a result or next action is given without a pipeline URL.
 		"""
 		rollout = self._LocateRollout(rolloutId)

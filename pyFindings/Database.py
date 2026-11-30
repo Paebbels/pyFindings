@@ -54,7 +54,7 @@ from pyTooling.Decorators     import export, readonly
 from pyTooling.MetaClasses    import ExtendedType
 from pyTooling.Versioning     import SemanticVersion
 
-from pyFindings               import DataDirectoryError, FileFormatError, InvalidValueError, ItemError
+from pyFindings               import DataFileError, FileFormatError, LabelExistsError, UnknownItemError, UnknownLabelError
 from pyFindings.Item          import ITEM_CLASSES, Item, Node
 from pyFindings.Model         import Counter, ItemId, Kind, Timestamp
 
@@ -151,24 +151,24 @@ class YAMLFile(metaclass=ExtendedType, slots=True):
 		"""
 		Read a file.
 
-		:param path:                Location of the file.
-		:param parent:              Optional, the workspace.
-		:returns:                   The file.
-		:raises DataDirectoryError: If the file doesn't exist.
-		:raises FileFormatError:    If the file isn't YAML, or its root isn't a mapping.
+		:param path:             Location of the file.
+		:param parent:           Optional, the workspace.
+		:returns:                The file.
+		:raises DataFileError:   If the file doesn't exist.
+		:raises FileFormatError: If the file isn't YAML, or its root isn't a mapping.
 		"""
 		try:
 			with path.open(encoding="utf-8") as file:
 				root = cls._CreateYAML().load(file)
 		except FileNotFoundError as cause:
-			raise DataDirectoryError(f"File '{path}' doesn't exist.") from cause
+			raise DataFileError(f"File '{path}' doesn't exist.", path) from cause
 		except YAMLError as cause:
-			ex = FileFormatError(f"File '{path}' isn't valid YAML.")
+			ex = FileFormatError(f"File '{path}' isn't valid YAML.", path)
 			ex.add_note(str(cause))
 			raise ex from cause
 
 		if not isinstance(root, CommentedMap):
-			ex = FileFormatError(f"File '{path}' has no mapping at its root.")
+			ex = FileFormatError(f"File '{path}' has no mapping at its root.", path)
 			ex.add_note(f"Got type '{getFullyQualifiedName(root)}'.")
 			raise ex
 
@@ -281,7 +281,7 @@ class YAMLFile(metaclass=ExtendedType, slots=True):
 		The text goes into a temporary file in the same directory, which then replaces the file: readers see either the
 		old or the new content, never a partial one. An existing file keeps its permissions.
 
-		:raises DataDirectoryError: If the file can't be written.
+		:raises DataFileError: If the file can't be written.
 		"""
 		try:
 			mode = self._path.stat().st_mode & 0o7777 if self._path.exists() else 0o644
@@ -293,7 +293,7 @@ class YAMLFile(metaclass=ExtendedType, slots=True):
 			chmod(temporary, mode)
 			replace(temporary, self._path)
 		except OSError as cause:
-			raise DataDirectoryError(f"File '{self._path}' can't be written.") from cause
+			raise DataFileError(f"File '{self._path}' can't be written.", self._path) from cause
 
 		self._dirty = False
 
@@ -572,10 +572,10 @@ class RepositoryIndex(YAMLFile):
 		"""
 		Declare a label.
 
-		:param label:              The label.
-		:raises ValueError:        If parameter 'label' is None.
-		:raises TypeError:         If parameter 'label' is not of type :class:`Label`.
-		:raises InvalidValueError: If the label is declared already.
+		:param label:             The label.
+		:raises ValueError:       If parameter 'label' is None.
+		:raises TypeError:        If parameter 'label' is not of type :class:`Label`.
+		:raises LabelExistsError: If the label is declared already.
 		"""
 		if label is None:
 			raise ValueError("Parameter 'label' is None.")
@@ -588,7 +588,7 @@ class RepositoryIndex(YAMLFile):
 			labels = CommentedMap()
 			self._root["labels"] = labels
 		elif label.Name in labels:
-			ex = InvalidValueError(f"Label '{label.Name}' is declared already.")
+			ex = LabelExistsError(label.Name)
 			ex.add_note(f"Its description: {labels[label.Name]['description']}")
 			raise ex
 
@@ -602,10 +602,10 @@ class RepositoryIndex(YAMLFile):
 		Remove the declaration of a label.
 
 		:param label:              The label.
-		:raises InvalidValueError: If the label isn't declared.
+		:raises UnknownLabelError: If the label isn't declared.
 		"""
 		if (labels := self._root.get("labels")) is None or label not in labels:
-			raise InvalidValueError(f"Label '{label}' isn't declared.")
+			raise UnknownLabelError(label)
 
 		del labels[label]
 		self.MarkDirty()
@@ -791,13 +791,13 @@ class Database(YAMLFile):
 		"""
 		Remove an item.
 
-		:param item:       The item.
-		:raises ItemError: If the item isn't stored in this database.
+		:param item:              The item.
+		:raises UnknownItemError: If the item isn't stored in this database.
 		"""
 		section = self._Section(item.KIND)
 		position = next((index for index, node in enumerate(section) if node is item.YAMLNode), None)
 		if position is None:
-			raise ItemError(f"{item.Id} isn't stored in '{self._path.name}'.")
+			raise UnknownItemError(item.Id, self._path)
 
 		del section[position]
 		self.MarkDirty()

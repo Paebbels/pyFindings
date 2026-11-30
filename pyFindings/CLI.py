@@ -71,7 +71,7 @@ from pyTooling.Warning                        import WarningCollector
 
 from pyFindings                               import FindingsException, InvalidValueError, ItemError, Resources
 from pyFindings.ArgParse                      import LongValuedFlagList
-from pyFindings.Database                      import Archive, Database, RepositoryIndex, YAMLFile
+from pyFindings.Database                      import Archive, Database, Label, RepositoryIndex, YAMLFile
 from pyFindings.Formatting                    import OutputFormat, TextTable
 from pyFindings.Git                           import GitWorkingCopy
 from pyFindings.Item                          import Item, Question, Rollout, WorkItem
@@ -579,13 +579,15 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 		:param args: Parsed arguments.
 		"""
-		labels = self._Workspace(args).Index.Labels or {}
+		labels = self._Workspace(args).Index.Labels
+		if labels is None:
+			labels = {}
 		if self._Format(args, (OutputFormat.Table, OutputFormat.JSON)) is OutputFormat.JSON:
-			self.WriteResult(json_dumps(labels, indent=2, ensure_ascii=False))
+			self.WriteResult(json_dumps({name: label.ToDict() for name, label in labels.items()}, indent=2, ensure_ascii=False))
 			return
 
 		table = TextTable("LABEL", "DESCRIPTION")
-		table.AddRows(sorted(labels.items()))
+		table.AddRows(sorted((name, label.Description) for name, label in labels.items()))
 		self.WriteResult(str(table) if len(table) > 0 else "(no labels declared: any label is allowed)")
 
 	@CommandHandler("add-label", help="Declare a label items may carry.")
@@ -599,7 +601,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param args: Parsed arguments.
 		"""
 		workspace = self._Workspace(args)
-		workspace.Change(lambda: workspace.Index.DeclareLabel(args.label, args.description))
+		workspace.Change(lambda: workspace.Index.DeclareLabel(Label(args.label, args.description)))
 		self.WriteResult(args.label)
 
 	@CommandHandler("remove-label", help="Remove a label no item uses.")

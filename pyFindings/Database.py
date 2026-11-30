@@ -404,6 +404,90 @@ class Repository(Node):
 		return None if value is None else str(value)
 
 
+
+@export
+class Label(Node):
+	"""
+	A label declared in ``repositories.yaml``: its name and what it is for.
+	"""
+
+	_KEY_ORDER: ClassVar[tuple[str, ...]] = ("description", )  #: Order of the keys.
+
+	_name: str  #: The label's name, its key in ``labels``.
+
+	def __init__(self, name: str, description: str, *, parent: Nullable["RepositoryIndex"] = None) -> None:
+		"""
+		Initializes a label.
+
+		:param name:               The name: lower-case words joined by ``-``.
+		:param description:        What the label is for.
+		:param parent:             Optional, the index.
+		:raises ValueError:        If parameter 'name' is None.
+		:raises TypeError:         If parameter 'name' is not of type :class:`str`.
+		:raises InvalidValueError: If parameter 'name' isn't lower-case words joined by ``-``.
+		:raises ValueError:        If parameter 'description' is None.
+		:raises TypeError:         If parameter 'description' is not of type :class:`str`.
+		:raises InvalidValueError: If parameter 'description' is empty.
+		"""
+		super().__init__(parent=parent)
+
+		if name is None:
+			raise ValueError("Parameter 'name' is None.")
+		elif not isinstance(name, str):
+			ex = TypeError("Parameter 'name' is not of type 'str'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(name)}'.")
+			raise ex
+		elif LABEL_PATTERN.fullmatch(name) is None:
+			ex = InvalidValueError(f"'{name}' isn't a label.")
+			ex.add_note("A label is lower-case words joined by '-', e.g. code-quality.")
+			raise ex
+
+		if description is None:
+			raise ValueError("Parameter 'description' is None.")
+		elif not isinstance(description, str):
+			ex = TypeError("Parameter 'description' is not of type 'str'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(description)}'.")
+			raise ex
+		elif description.strip() == "":
+			raise InvalidValueError(f"Label '{name}' has no description.")
+
+		self._name = name
+		self._Set("description", description)
+
+	@classmethod
+	def ParseLabel(cls, name: str, node: CommentedMap, *, parent: Nullable["RepositoryIndex"] = None) -> Self:
+		"""
+		Wrap the mapping of a label loaded from a file.
+
+		:param name:   The label's name.
+		:param node:   The mapping.
+		:param parent: Optional, the index.
+		:returns:      The label.
+		"""
+		label = cls.Parse(node, parent=parent)
+		label._name = name
+
+		return label
+
+	@readonly
+	def Name(self) -> str:
+		"""
+		Read-only property to access the label's name (:attr:`_name`).
+
+		:returns: The name.
+		"""
+		return self._name
+
+	@readonly
+	def Description(self) -> str:
+		"""
+		Read-only property to access what the label is for.
+
+		:returns: The description.
+		"""
+		return str(self._node["description"])
+
+
 @export
 class RepositoryIndex(YAMLFile):
 	"""
@@ -431,7 +515,9 @@ class RepositoryIndex(YAMLFile):
 		super().__init__(path, parent=parent)
 
 		self._root["repositories"] = CommentedMap()
-		self._root["labels"] =       CommentedMap(DEFAULT_LABELS)
+		self._root["labels"] =       CommentedMap()
+		for name, description in DEFAULT_LABELS.items():
+			self.DeclareLabel(Label(name, description))
 		self._SetStartComment(
 			"Index of all findings databases: prefix -> repository, and the labels items may carry.",
 			"Change with 'findings init', 'findings add-label' and 'findings remove-label'."
@@ -471,60 +557,44 @@ class RepositoryIndex(YAMLFile):
 		return self.Repositories.get(prefix)
 
 	@readonly
-	def Labels(self) -> Nullable[dict[str, str]]:
+	def Labels(self) -> Nullable[dict[str, Label]]:
 		"""
 		Read-only property returning the declared labels.
 
-		:returns: Description by label, or ``None`` if the file declares no labels at all - then any label is allowed.
+		:returns: Labels by name, or ``None`` if the file declares no labels at all - then any label is allowed.
 		"""
 		if (labels := self._root.get("labels")) is None:
 			return None
 
-		return {str(label): str(description) for label, description in labels.items()}
+		return {str(name): Label.ParseLabel(str(name), node, parent=self) for name, node in labels.items()}
 
-	def DeclareLabel(self, label: str, description: str) -> None:
+	def DeclareLabel(self, label: Label) -> None:
 		"""
 		Declare a label.
 
-		:param label:              The label: lower-case words joined by ``-``.
-		:param description:        What the label is for.
+		:param label:              The label.
 		:raises ValueError:        If parameter 'label' is None.
-		:raises TypeError:         If parameter 'label' is not of type :class:`str`.
-		:raises InvalidValueError: If parameter 'label' isn't lower-case words joined by ``-``.
-		:raises ValueError:        If parameter 'description' is None.
-		:raises TypeError:         If parameter 'description' is not of type :class:`str`.
-		:raises InvalidValueError: If parameter 'description' is empty.
+		:raises TypeError:         If parameter 'label' is not of type :class:`Label`.
 		:raises InvalidValueError: If the label is declared already.
 		"""
 		if label is None:
 			raise ValueError("Parameter 'label' is None.")
-		elif not isinstance(label, str):
-			ex = TypeError("Parameter 'label' is not of type 'str'.")
+		elif not isinstance(label, Label):
+			ex = TypeError("Parameter 'label' is not of type 'Label'.")
 			ex.add_note(f"Got type '{getFullyQualifiedName(label)}'.")
 			raise ex
-		elif LABEL_PATTERN.fullmatch(label) is None:
-			ex = InvalidValueError(f"'{label}' isn't a label.")
-			ex.add_note("A label is lower-case words joined by '-', e.g. code-quality.")
-			raise ex
-
-		if description is None:
-			raise ValueError("Parameter 'description' is None.")
-		elif not isinstance(description, str):
-			ex = TypeError("Parameter 'description' is not of type 'str'.")
-			ex.add_note(f"Got type '{getFullyQualifiedName(description)}'.")
-			raise ex
-		elif description.strip() == "":
-			raise InvalidValueError(f"Label '{label}' has no description.")
 
 		if (labels := self._root.get("labels")) is None:
 			labels = CommentedMap()
 			self._root["labels"] = labels
-		elif label in labels:
-			ex = InvalidValueError(f"Label '{label}' is declared already.")
-			ex.add_note(f"Its description: {labels[label]}")
+		elif label.Name in labels:
+			ex = InvalidValueError(f"Label '{label.Name}' is declared already.")
+			ex.add_note(f"Its description: {labels[label.Name]['description']}")
 			raise ex
 
-		labels[label] = description
+		labels.fa.set_block_style()
+		labels[label.Name] = label.YAMLNode
+		label.Parent = self
 		self.MarkDirty()
 
 	def RemoveLabel(self, label: str) -> None:

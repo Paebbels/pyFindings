@@ -29,6 +29,8 @@
 # ==================================================================================================================== #
 #
 """Application tests: data directory, repository index, version, help and doctor."""
+from json      import loads as json_loads
+
 from tests.app import FindingsTestcase
 
 
@@ -140,8 +142,9 @@ class Labels(FindingsTestcase):
 
 	def test_Defaults(self) -> None:
 		"""A new index declares the default labels, each with a description."""
-		self.assertIn("bug-fix", self.Data("repositories")["labels"])
+		self.assertEqual("Something doesn't work as documented or expected.", self.Data("repositories")["labels"]["bug-fix"]["description"])
 		self.assertIn("breaking-change  Changes behavior or an API incompatibly", self.Ok("labels"))
+		self.assertEqual({"description": "CI pipelines and workflows."}, json_loads(self.Ok("labels", "--format=json"))["ci"])
 
 	def test_Undeclared(self) -> None:
 		"""An undeclared label is refused, with a hint how to declare it."""
@@ -152,6 +155,7 @@ class Labels(FindingsTestcase):
 	def test_AddAndRemove(self) -> None:
 		"""A declared label can be used; a label in use can't be removed."""
 		self.Ok("add-label", "uart", "--description=The UART peripheral.")
+		self.assertEqual({"description": "The UART peripheral."}, self.Data("repositories")["labels"]["uart"])
 		self.Ok("add-todo", "--repo=VM", "--title=x", "--label=uart")
 		self.assertIn("Used by: VM1.", self.Fails("remove-label", "uart"))
 		self.Ok("update", "VM1", "--remove-label=uart")

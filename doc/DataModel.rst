@@ -35,8 +35,10 @@ are YAML; each file names its JSON schema in its first line, so an editor valida
      X:
        name: CrossRepo
    labels:
-     bug-fix: Something doesn't work as documented or expected.
-     code-quality: Readability, structure, style or typing; no change in behavior.
+     bug-fix:
+       description: Something doesn't work as documented or expected.
+     code-quality:
+       description: Readability, structure, style or typing; no change in behavior.
 
 .. code-block:: yaml
 

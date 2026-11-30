@@ -75,6 +75,11 @@ class Rollouts(FindingsTestcase):
 		self.Ok("add-target", "X-R1", "X")
 		self.assertEqual("ongoing", self.Rollout()["status"])
 
+	def test_ListByStatus(self) -> None:
+		"""``list --status`` accepts the statuses of rollouts."""
+		self.Ok("update-target", "X-R1", "T", "--pr=#41")
+		self.assertEqual("X-R1", self.Ok("list", "--repo=X", "--status=ongoing", "--format=ids"))
+
 	def test_Pipeline(self) -> None:
 		"""A target records its CI runs; a new run needs a result."""
 		self.Ok("update-target", "X-R1", "T", f"--pipeline={URL}", "--result=failure", "--next-action=retry")

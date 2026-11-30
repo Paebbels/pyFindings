@@ -52,8 +52,8 @@ from pyFindings.Database                      import YAMLFile
 from pyFindings.Formatting                    import ItemFormat, ItemListFormat, OutputFormat, PipelineListFormat, \
                                                      QuestionListFormat, SummaryFormat, TextTable
 from pyFindings.Item                          import Item, Question, Rollout, WorkItem
-from pyFindings.Model                         import FindingStatus, ItemId, Kind, NextAction, PipelineResult, \
-                                                     Priority, QuestionStatus, RolloutState, TodoStatus
+from pyFindings.Model                         import ItemId, Kind, NextAction, PipelineResult, Priority, QuestionStatus, \
+                                                     RolloutState
 
 
 def _ListItems(app: ApplicationProtocol, args: Namespace, kinds: tuple[Kind, ...]) -> None:
@@ -64,7 +64,7 @@ def _ListItems(app: ApplicationProtocol, args: Namespace, kinds: tuple[Kind, ...
 	:param args:  Parsed arguments.
 	:param kinds: The kinds to list.
 	"""
-	knownStatuses = {str(status) for statusType in (FindingStatus, TodoStatus, QuestionStatus) for status in statusType}
+	knownStatuses = {str(status) for kind in Kind for status in kind.StatusType}
 	for status in args.statuses:
 		if status not in knownStatuses:
 			ex = InvalidValueError(f"'{status}' is not a status.")

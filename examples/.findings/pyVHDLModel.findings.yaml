@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Findings-v0.1.schema.json
 # Findings database of repository 'pyVHDLModel' (prefix VM).
-# Do not edit by hand - use 'findings' (see README.md).
+# Change with the 'findings' program.
 format-version: "0.1"
 repository:
   name: pyVHDLModel
@@ -15,14 +15,15 @@ findings:
     title: Name resolution ignores context items of secondary units
     status: confirmed
     priority: high
+    effort: m
     labels:
-      - bug
+      - bug-fix
       - analysis
     description: |
       `LinkContextItems` only walks primary units. Architectures and package
       bodies with their own `use` clauses are not linked.
     locations:
-      - pyVHDLModel/__init__.py:1840-1875
+      - pyVHDLModel/__init__.py:1840-1875@9b8e2f0a1c3d
     related-ids:
       - VM3
     created-at: "2026-11-30T09:12:00Z"
@@ -62,8 +63,10 @@ todos:
     title: Link context items of architectures and package bodies
     status: open
     priority: high
+    effort: m
     labels:
       - analysis
+      - test-cases
     description: |
       Fixes VM1. Add tests with `use` clauses in a secondary unit.
     related-ids:

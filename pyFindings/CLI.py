@@ -72,12 +72,13 @@ from pyTooling.Warning                        import WarningCollector
 from pyFindings                               import FindingsException, InvalidValueError, ItemError, Resources
 from pyFindings.ArgParse                      import LongValuedFlagList
 from pyFindings.Database                      import Archive, Database, Label, RepositoryIndex, YAMLFile
-from pyFindings.Formatting                    import OutputFormat, TextTable
+from pyFindings.Formatting                    import ItemFormat, ItemListFormat, OutputFormat, PipelineListFormat, \
+                                                     QuestionListFormat, SummaryFormat, TextTable
 from pyFindings.Git                           import GitWorkingCopy
 from pyFindings.Item                          import Item, Question, Rollout, WorkItem
 from pyFindings.Model                         import Effort, FindingStatus, ItemId, Kind, NextAction, PipelineResult, \
-                                                     Priority, QuestionStatus, RolloutState, RolloutStatus, Status, \
-                                                     Timestamp, TodoStatus
+                                                     Priority, QuestionStatus, RolloutState, RolloutStatus, \
+                                                     Timestamp, TodoStatus, Vocabulary
 from pyFindings.Workspace                     import Workspace
 
 
@@ -167,14 +168,14 @@ def TextOptions(name: str, help: str) -> Decorator:
 
 
 @export
-def FormatOption(formats: Sequence[OutputFormat]) -> Decorator:
+def FormatOption(formats: type[Vocabulary]) -> Decorator:
 	"""
 	Create a decorator adding ``--format``.
 
-	:param formats: The formats the command offers; the first is the default.
+	:param formats: The enumeration of the formats the command offers; its ``DEFAULT`` is used if none is given.
 	:returns:       Decorator function adding the option.
 	"""
-	return LongValuedFlag("--format", dest="format", metaName="|".join(formats), optional=True, help=f"Output format (default: {formats[0]}).")
+	return LongValuedFlag("--format", dest="format", metaName="|".join(formats), optional=True, help=f"Output format (default: {formats['DEFAULT']}).")
 
 
 @export
@@ -222,7 +223,7 @@ def ListOptions(func: Handler) -> Handler:
 		LongValuedFlagList("--pipeline-result", dest="pipeline_results", metaName="RESULT", help="Only items with a pipeline of this result."),
 		LongValuedFlagList("--pipeline-action", dest="pipeline_actions", metaName="ACTION", help="Only items with a pipeline of this next action."),
 		LongValuedFlag("--sort", dest="sort", metaName="priority|id|updated", optional=True, help="Sort order (default: priority)."),
-		FormatOption(tuple(OutputFormat)),
+		FormatOption(ItemListFormat),
 	)(func)
 
 
@@ -377,23 +378,20 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		return Path(file).read_text(encoding="utf-8")
 
 	@staticmethod
-	def _Format(args: Namespace, formats: Sequence[OutputFormat]) -> OutputFormat:
+	def _Format(args: Namespace, formats: type[Vocabulary]) -> OutputFormat:
 		"""
 		Return the output format selected with ``--format``.
 
-		:param args:               Parsed arguments.
-		:param formats:            The formats the command offers; the first is the default.
-		:returns:                  The format.
-		:raises InvalidValueError: If the command doesn't offer the format.
+		:param args:        Parsed arguments.
+		:param formats:     The enumeration of the formats the command offers.
+		:returns:           The format; the enumeration's ``DEFAULT`` if none is given.
+		:raises ValueError: If the command doesn't offer the format. |br|
+		                    The note lists the formats it offers.
 		"""
 		if args.format is None:
-			return formats[0]
-		elif (outputFormat := OutputFormat.Parse(args.format)) is None or outputFormat not in formats:
-			ex = InvalidValueError(f"Format '{args.format}' isn't offered by this command.")
-			ex.add_note(f"Allowed values: {', '.join(formats)}.")
-			raise ex
+			return OutputFormat(formats["DEFAULT"])
 
-		return outputFormat
+		return OutputFormat(formats.Parse(args.format))
 
 	@staticmethod
 	def _Selected(workspace: Workspace, args: Namespace) -> list[Database]:
@@ -408,30 +406,6 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 			return workspace.AllDatabases()
 
 		return [workspace.ResolveRepository(Application._Repository(args))]
-
-	@staticmethod
-	def _Status(kind: Kind, value: Nullable[str]) -> Nullable[Status]:
-		"""
-		Convert a status given on the command line.
-
-		:param kind:  The kind of the item.
-		:param value: The status, or ``None``.
-		:returns:     The status of the kind's enumeration, or ``None``.
-		"""
-		return None if value is None else kind.StatusType.Parse(value)
-
-	@staticmethod
-	def _Priority(value: Nullable[str]) -> Nullable[Priority]:
-		"""
-		Convert a priority given on the command line.
-
-		Unlike :meth:`Priority.Parse <pyFindings.Model.Vocabulary.Parse>`, a missing value stays ``None`` - it means
-		*unchanged* or *no filter*, not the default priority.
-
-		:param value: The priority, or ``None``.
-		:returns:     The priority, or ``None``.
-		"""
-		return None if value is None else Priority.Parse(value)
 
 	def _WriteItems(self, items: Sequence[Item], outputFormat: OutputFormat) -> None:
 		"""
@@ -566,7 +540,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("repos", help="List the registered repositories.")
 	@DirOption
-	@FormatOption((OutputFormat.Table, OutputFormat.JSON))
+	@FormatOption(SummaryFormat)
 	def HandleRepos(self, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``repos``: list the repository index.
@@ -574,7 +548,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param args: Parsed arguments.
 		"""
 		repositories = self._Workspace(args).Index.Repositories
-		if self._Format(args, (OutputFormat.Table, OutputFormat.JSON)) is OutputFormat.JSON:
+		if self._Format(args, SummaryFormat) is OutputFormat.JSON:
 			self.WriteResult(json_dumps({prefix: repository.ToDict() for prefix, repository in repositories.items()}, indent=2, ensure_ascii=False))
 			return
 
@@ -585,7 +559,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("labels", help="List the declared labels and what they are for.")
 	@DirOption
-	@FormatOption((OutputFormat.Table, OutputFormat.JSON))
+	@FormatOption(SummaryFormat)
 	def HandleLabels(self, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``labels``.
@@ -595,7 +569,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		labels = self._Workspace(args).Index.Labels
 		if labels is None:
 			labels = {}
-		if self._Format(args, (OutputFormat.Table, OutputFormat.JSON)) is OutputFormat.JSON:
+		if self._Format(args, SummaryFormat) is OutputFormat.JSON:
 			self.WriteResult(json_dumps({name: label.ToDict() for name, label in labels.items()}, indent=2, ensure_ascii=False))
 			return
 
@@ -690,8 +664,8 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		"""
 		workspace = self._Workspace(args)
 		description = self._Text(args, "description")
-		status = self._Status(kind, args.status)
-		priority = self._Priority(args.priority)
+		status = kind.StatusType.Parse(args.status)
+		priority = Priority.Parse(args.priority)
 		relatedIds = [ItemId.Parse(relatedId) for relatedId in args.related_ids or ()]
 
 		item = workspace.Change(lambda: workspace.AddItem(
@@ -770,10 +744,10 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 				raise ex
 
 		priorities = {Priority.Parse(priority) for priority in args.priorities or ()}
-		minimumPriority = self._Priority(args.min_priority)
+		minimumPriority = Priority.Parse(args.min_priority)
 		pipelineResults = {PipelineResult.Parse(result) for result in args.pipeline_results or ()}
 		pipelineActions = {NextAction.Parse(action) for action in args.pipeline_actions or ()}
-		outputFormat = self._Format(args, tuple(OutputFormat))
+		outputFormat = self._Format(args, ItemListFormat)
 
 		def matches(item: Item) -> bool:
 			"""
@@ -869,14 +843,14 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 	@CommandHandler("show", help="Show items; for an unknown ID, what renumbering did to it.")
 	@DirOption
 	@StringListArgument("ids", "ID", help="Item IDs.")
-	@FormatOption((OutputFormat.YAML, OutputFormat.JSON, OutputFormat.Markdown))
+	@FormatOption(ItemFormat)
 	def HandleShow(self, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``show``. An ID that renumbering archived is shown from the archive.
 
 		:param args: Parsed arguments.
 		"""
-		outputFormat = self._Format(args, (OutputFormat.YAML, OutputFormat.JSON, OutputFormat.Markdown))
+		outputFormat = self._Format(args, ItemFormat)
 		workspace = self._Workspace(args)
 		items = []
 		for value in args.ids:
@@ -898,7 +872,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 	@LongFlag("--all-repos", dest="all_repos", help="All registered repositories.")
 	@LongValuedFlag("--not-asked-since", dest="not_asked_since", metaName="30m|12h|2d|ISO", optional=True, help="Only questions not presented since then.")
 	@LongValuedFlag("--min-priority", dest="min_priority", metaName="PRIORITY", optional=True, help="Only this priority or higher.")
-	@FormatOption((OutputFormat.Markdown, OutputFormat.Table, OutputFormat.Ids, OutputFormat.JSON, OutputFormat.YAML))
+	@FormatOption(QuestionListFormat)
 	def HandleOpenQuestions(self, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``open-questions``.
@@ -907,9 +881,9 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 		:param args: Parsed arguments.
 		"""
-		outputFormat = self._Format(args, (OutputFormat.Markdown, OutputFormat.Table, OutputFormat.Ids, OutputFormat.JSON, OutputFormat.YAML))
+		outputFormat = self._Format(args, QuestionListFormat)
 		cutoff = None if args.not_asked_since is None else self._ParseCutoff(args.not_asked_since)
-		minimumPriority = self._Priority(args.min_priority)
+		minimumPriority = Priority.Parse(args.min_priority)
 		workspace = self._Workspace(args)
 
 		questions: list[Question] = []
@@ -934,14 +908,14 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 	@LongFlag("--all", dest="all", help="Include closed items.")
 	@LongValuedFlagList("--result", dest="results", metaName="RESULT", help="Only this result; repeat for more.")
 	@LongValuedFlagList("--next-action", dest="next_actions", metaName="ACTION", help="Only this next action; repeat for more.")
-	@FormatOption((OutputFormat.Table, OutputFormat.JSON, OutputFormat.YAML))
+	@FormatOption(PipelineListFormat)
 	def HandlePipelines(self, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``pipelines``: one row per pipeline run, most recently checked first.
 
 		:param args: Parsed arguments.
 		"""
-		outputFormat = self._Format(args, (OutputFormat.Table, OutputFormat.JSON, OutputFormat.YAML))
+		outputFormat = self._Format(args, PipelineListFormat)
 		results = {PipelineResult.Parse(result) for result in args.results or ()}
 		nextActions = {NextAction.Parse(action) for action in args.next_actions or ()}
 		workspace = self._Workspace(args)
@@ -974,14 +948,14 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 	@CommandHandler("stats", help="Count items per kind and status.")
 	@RepoOptions
 	@LongFlag("--all-repos", dest="all_repos", help="All registered repositories.")
-	@FormatOption((OutputFormat.Table, OutputFormat.JSON))
+	@FormatOption(SummaryFormat)
 	def HandleStats(self, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``stats``: a summary per repository.
 
 		:param args: Parsed arguments.
 		"""
-		outputFormat = self._Format(args, (OutputFormat.Table, OutputFormat.JSON))
+		outputFormat = self._Format(args, SummaryFormat)
 		statistics = [database.Statistics() for database in self._Selected(self._Workspace(args), args)]
 		if outputFormat is OutputFormat.JSON:
 			self.WriteResult(json_dumps(statistics, indent=2, ensure_ascii=False))
@@ -1032,12 +1006,12 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		itemId = ItemId.Parse(args.id)
 		description = self._Text(args, "description")
 		answer = self._Text(args, "answer")
-		priority = self._Priority(args.priority)
+		priority = Priority.Parse(args.priority)
 		workspace = self._Workspace(args)
 
 		workspace.Change(lambda: workspace.Update(
 			itemId, title=args.title, description=description, priority=priority,
-			status=self._Status(workspace.Locate(itemId).KIND, args.status), answer=answer, effort=Effort.Parse(args.effort),
+			status=workspace.Locate(itemId).KIND.StatusType.Parse(args.status), answer=answer, effort=Effort.Parse(args.effort),
 			add=add, remove=remove,
 		))
 		self.WriteResult(str(itemId))
@@ -1054,7 +1028,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		"""
 		itemId = ItemId.Parse(args.id)
 		workspace = self._Workspace(args)
-		workspace.Change(lambda: workspace.Update(itemId, status=self._Status(workspace.Locate(itemId).KIND, args.status)))
+		workspace.Change(lambda: workspace.Update(itemId, status=workspace.Locate(itemId).KIND.StatusType.Parse(args.status)))
 		self.WriteResult(f"{itemId} {args.status}")
 
 	@CommandHandler("close", help="Close items: findings -> resolved, todos -> done, questions -> obsolete.")
@@ -1070,7 +1044,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		itemIds = [ItemId.Parse(value) for value in args.ids]
 		workspace = self._Workspace(args)
 		statuses = workspace.Change(lambda: [
-			workspace.Close(itemId, self._Status(workspace.Locate(itemId).KIND, args.status)) for itemId in itemIds
+			workspace.Close(itemId, workspace.Locate(itemId).KIND.StatusType.Parse(args.status)) for itemId in itemIds
 		])
 		self.WriteResult("\n".join(f"{itemId} {status}" for itemId, status in zip(itemIds, statuses)))
 
@@ -1127,7 +1101,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param args: Parsed arguments.
 		"""
 		findingId = ItemId.Parse(args.id)
-		priority = self._Priority(args.priority)
+		priority = Priority.Parse(args.priority)
 		workspace = self._Workspace(args)
 		todo = workspace.Change(lambda: workspace.Promote(findingId, args.title, priority))
 		self.WriteResult(str(todo.Id))
@@ -1331,14 +1305,14 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 	@RepoOptions
 	@LongFlag("--all-repos", dest="all_repos", help="All registered repositories.")
 	@LongFlag("--all", dest="all", help="Include finished rollouts.")
-	@FormatOption((OutputFormat.Table, OutputFormat.Ids, OutputFormat.JSON, OutputFormat.YAML, OutputFormat.Markdown))
+	@FormatOption(ItemListFormat)
 	def HandleRollouts(self, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``rollouts``: one row per rollout with its progress.
 
 		:param args: Parsed arguments.
 		"""
-		outputFormat = self._Format(args, (OutputFormat.Table, OutputFormat.Ids, OutputFormat.JSON, OutputFormat.YAML, OutputFormat.Markdown))
+		outputFormat = self._Format(args, ItemListFormat)
 		workspace = self._Workspace(args)
 		rollouts: list[Rollout] = []
 		for database in self._Selected(workspace, args):
@@ -1407,7 +1381,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 		:param args: Parsed arguments.
 		"""
 		rolloutId = ItemId.Parse(args.id)
-		state = None if args.state is None else RolloutState.Parse(args.state)
+		state = RolloutState.Parse(args.state)
 		result = PipelineResult.Parse(args.result)
 		nextAction = NextAction.Parse(args.next_action)
 		comment = self._Text(args, "comment")

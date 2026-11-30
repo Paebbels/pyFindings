@@ -37,7 +37,7 @@ enumeration. A member *is* its value - it goes into a file or a message without 
 """
 from datetime              import datetime, timezone
 from re                    import compile as re_compile
-from typing                import Any, ClassVar, Optional as Nullable, Self
+from typing                import Any, ClassVar, Optional as Nullable, Self, overload
 
 from pyTooling.Common      import StringEnum, getFullyQualifiedName
 from pyTooling.Decorators  import export, readonly
@@ -72,17 +72,33 @@ class Vocabulary(StringEnum):
 	``'whenever' is not a priority.``, with a note listing the allowed values.
 	"""
 
+	@overload
+	@classmethod
+	def Parse(cls, value: str) -> Self: ...
+
+	@overload
+	@classmethod
+	def Parse(cls, value: None) -> Nullable[Self]: ...
+
+	@overload
+	@classmethod
+	def Parse(cls, value: Nullable[str]) -> Nullable[Self]: ...
+
 	@classmethod
 	def Parse(cls, value: Nullable[str]) -> Nullable[Self]:
 		"""
 		Convert a string to the member carrying that value.
+
+		A missing value is ``None``: an option that wasn't given leaves a value unchanged. Only an enumeration whose
+		missing value has a meaning - an output format - declares a ``DEFAULT`` alias, which is returned instead. Initial
+		values of new items are set by their constructors (see :attr:`Kind.InitialStatus`).
 
 		:param value:       The string to convert. ``None`` and the empty string mean *no value was given*.
 		:returns:           The member carrying that value. If no value was given: ``DEFAULT``, if the
 		                    enumeration declares one, otherwise ``None``.
 		:raises TypeError:  If parameter 'value' is not of type :class:`str`.
 		:raises ValueError: If no member of this enumeration carries that value. |br|
-		                           The note lists the values it accepts.
+		                    The note lists the values it accepts.
 		"""
 		try:
 			return super().Parse(value)
@@ -136,8 +152,6 @@ class FindingStatus(Status):
 	WontFix =    "wont-fix"     #: Not going to be fixed (closed).
 	Invalid =    "invalid"      #: Not a problem after all (closed).
 
-	DEFAULT =    Open           #: Status of a new finding.
-
 
 @export
 class TodoStatus(Status):
@@ -150,8 +164,6 @@ class TodoStatus(Status):
 	Done =       "done"         #: Finished (closed).
 	Cancelled =  "cancelled"    #: Not going to be done (closed).
 
-	DEFAULT =    Open           #: Status of a new todo.
-
 
 @export
 class QuestionStatus(Status):
@@ -161,8 +173,6 @@ class QuestionStatus(Status):
 	OnHold =   "on-hold"   #: Not to be asked for now.
 	Answered = "answered"  #: Answered (closed).
 	Obsolete = "obsolete"  #: No longer needs an answer (closed).
-
-	DEFAULT =  Open        #: Status of a new question.
 
 
 @export
@@ -174,8 +184,6 @@ class RolloutStatus(Status):
 	Paused =     "paused"       #: Parked on purpose.
 	Finished =   "finished"     #: Merged everywhere (closed).
 
-	DEFAULT =    NotStarted     #: Status of a new rollout.
-
 
 @export
 class RolloutState(Vocabulary):
@@ -185,8 +193,6 @@ class RolloutState(Vocabulary):
 	OnHold =             "on-hold"     #: Parked on purpose, e.g. waiting for a release.
 	PullRequestCreated = "pr-created"  #: A pull request waits for its merge.
 	PullRequestMerged =  "pr-merged"   #: Merged; done in this repository.
-
-	DEFAULT =            Pending       #: State of a repository added to a rollout.
 
 
 _CLOSED_STATUSES = frozenset({
@@ -266,6 +272,15 @@ class Kind(Vocabulary):
 		return _STATUS_TYPES[self]
 
 	@property
+	def InitialStatus(self) -> Status:
+		"""
+		Property returning the status of a new item of this kind.
+
+		:returns: ``open`` or, for a rollout, ``not-started``.
+		"""
+		return _INITIAL_STATUSES[self]
+
+	@property
 	def CloseStatus(self) -> Status:
 		"""
 		Property returning the status ``close`` sets when no status is given.
@@ -303,6 +318,14 @@ _STATUS_TYPES: dict[Kind, type[Status]] = {
 }
 """Status enumeration per kind."""
 
+_INITIAL_STATUSES: dict[Kind, Status] = {
+	Kind.Finding:  FindingStatus.Open,
+	Kind.Todo:     TodoStatus.Open,
+	Kind.Question: QuestionStatus.Open,
+	Kind.Rollout:  RolloutStatus.NotStarted,
+}
+"""Status of a new item."""
+
 _CLOSE_STATUSES: dict[Kind, Status] = {
 	Kind.Finding:  FindingStatus.Resolved,
 	Kind.Todo:     TodoStatus.Done,
@@ -328,8 +351,6 @@ class Priority(Vocabulary):
 	Medium =  "medium"  #: The normal case.
 	High =    "high"    #: Before the normal work.
 	Urgent =  "urgent"  #: Before anything else.
-
-	DEFAULT = Medium    #: Priority of a new item.
 
 	@property
 	def Rank(self) -> int:
@@ -457,7 +478,7 @@ class ItemId(metaclass=ExtendedType, slots=True):
 		:raises ValueError: If parameter 'value' is None.
 		:raises TypeError:  If parameter 'value' is not of type :class:`str`.
 		:raises ValueError: If the value is not an ID. |br|
-		                           The note shows the two forms of an ID.
+		                    The note shows the two forms of an ID.
 		"""
 		if value is None:
 			raise ValueError("Parameter 'value' is None.")
@@ -620,7 +641,7 @@ class Location(metaclass=ExtendedType, slots=True):
 		:param value:       The location as written, e.g. ``src/uart.py:12-30@3f2a9c1``.
 		:returns:           The location.
 		:raises ValueError: If the value isn't a location. |br|
-		                           The note shows the form of a location.
+		                    The note shows the form of a location.
 		"""
 		if not isinstance(value, str) or (match := _LOCATION_PATTERN.fullmatch(value)) is None:
 			ex = ValueError(f"'{value}' is not a code location.")

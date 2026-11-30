@@ -574,7 +574,7 @@ class Item(TitledNode):
 
 		:param itemId:       The item's ID.
 		:param title:        One-line title.
-		:param status:       Optional, initial status. Default: the kind's ``DEFAULT`` (``open``).
+		:param status:       Optional, initial status. Default: the kind's :attr:`~pyFindings.Model.Kind.InitialStatus`.
 		:param priority:     Optional, priority. Default: ``medium``.
 		:param labels:       Optional, labels.
 		:param description:  Optional, Markdown description.
@@ -590,8 +590,8 @@ class Item(TitledNode):
 
 		self.Id =           itemId
 		self.Title =        title
-		self.Status =       self.KIND.StatusType["DEFAULT"] if status is None else status
-		self.Priority =     Priority.DEFAULT if priority is None else priority
+		self.Status =       self.KIND.InitialStatus if status is None else status
+		self.Priority =     Priority.Medium if priority is None else priority
 		self.Labels =       [] if labels is None else labels
 		self.Description =  description
 		self.Locations =    [] if locations is None else locations

@@ -41,13 +41,77 @@ from pyFindings.Model      import Vocabulary
 
 @export
 class OutputFormat(Vocabulary):
-	"""Output format of a read command, chosen with ``--format``."""
+	"""
+	All output formats the writers of the command line interface know.
+
+	A command declares the formats it offers as an enumeration of its own - :class:`ItemListFormat`, :class:`ItemFormat`,
+	... - whose ``DEFAULT`` is the format used if ``--format`` isn't given. Its members carry the values of the members
+	here, so ``OutputFormat(member)`` converts them.
+	"""
 
 	Table =    "table"  #: One line per entry, aligned columns; for humans.
 	Ids =      "ids"    #: One ID per line; for scripts.
 	JSON =     "json"   #: JSON; for ``jq`` and other programs.
 	YAML =     "yaml"   #: YAML in the layout of the data files.
 	Markdown = "md"     #: Markdown sections, ready to present.
+
+
+@export
+class SummaryFormat(Vocabulary):
+	"""Output formats of ``labels``, ``repos`` and ``stats``."""
+
+	Table = "table"  #: Aligned columns; for humans.
+	JSON =  "json"   #: JSON; for ``jq`` and other programs.
+
+	DEFAULT = Table  #: Format if ``--format`` isn't given.
+
+
+@export
+class ItemListFormat(Vocabulary):
+	"""Output formats of ``list`` and ``rollouts``."""
+
+	Table =    "table"  #: One line per item; for humans.
+	Ids =      "ids"    #: One ID per line; for scripts.
+	JSON =     "json"   #: JSON; for ``jq`` and other programs.
+	YAML =     "yaml"   #: YAML in the layout of the data files.
+	Markdown = "md"     #: Markdown sections, ready to present.
+
+	DEFAULT =  Table    #: Format if ``--format`` isn't given.
+
+
+@export
+class ItemFormat(Vocabulary):
+	"""Output formats of ``show``."""
+
+	YAML =     "yaml"  #: YAML in the layout of the data files.
+	JSON =     "json"  #: JSON; for ``jq`` and other programs.
+	Markdown = "md"    #: Markdown sections, ready to present.
+
+	DEFAULT =  YAML    #: Format if ``--format`` isn't given.
+
+
+@export
+class QuestionListFormat(Vocabulary):
+	"""Output formats of ``open-questions``."""
+
+	Markdown = "md"     #: Markdown sections, ready to present.
+	Table =    "table"  #: One line per question; for humans.
+	Ids =      "ids"    #: One ID per line; for scripts.
+	JSON =     "json"   #: JSON; for ``jq`` and other programs.
+	YAML =     "yaml"   #: YAML in the layout of the data files.
+
+	DEFAULT =  Markdown  #: Format if ``--format`` isn't given.
+
+
+@export
+class PipelineListFormat(Vocabulary):
+	"""Output formats of ``pipelines``."""
+
+	Table = "table"  #: One line per pipeline run; for humans.
+	JSON =  "json"   #: JSON; for ``jq`` and other programs.
+	YAML =  "yaml"   #: YAML.
+
+	DEFAULT = Table  #: Format if ``--format`` isn't given.
 
 
 @export

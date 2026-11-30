@@ -29,9 +29,11 @@
 # ==================================================================================================================== #
 #
 """Unit tests of :mod:`pyFindings.Model`."""
-from pyTooling.Testing import Testcase
+from pyTooling.Testing     import Testcase
 
-from pyFindings.Model  import Counter, FindingStatus, ItemId, Kind, Location, Priority, QuestionStatus, TodoStatus
+from pyFindings.Formatting import ItemFormat, OutputFormat, QuestionListFormat
+from pyFindings.Model      import Counter, FindingStatus, ItemId, Kind, Location, Priority, QuestionStatus, RolloutStatus, \
+                                  TodoStatus
 
 
 class Ids(Testcase):
@@ -79,9 +81,23 @@ class Vocabulary(Testcase):
 		self.assertIs(Kind.Question, Kind.FromSection("questions"))
 
 	def test_Priority(self) -> None:
-		"""Priorities rank from low to urgent; the default is medium."""
+		"""Priorities rank from low to urgent; a missing priority stays missing."""
 		self.assertLess(Priority.Low.Rank, Priority.Urgent.Rank)
-		self.assertIs(Priority.Medium, Priority.Parse(None))
+		self.assertIsNone(Priority.Parse(None))
+
+	def test_InitialStatus(self) -> None:
+		"""A new item is open; a new rollout hasn't started."""
+		self.assertIs(TodoStatus.Open, Kind.Todo.InitialStatus)
+		self.assertIs(RolloutStatus.NotStarted, Kind.Rollout.InitialStatus)
+
+	def test_FormatDefault(self) -> None:
+		"""A command's format enumeration answers a missing format with its default, and refuses formats it doesn't offer."""
+		self.assertIs(ItemFormat.YAML, ItemFormat.Parse(None))
+		self.assertIs(OutputFormat.Markdown, OutputFormat(QuestionListFormat.Parse(None)))
+		with self.assertRaises(ValueError) as context:
+			ItemFormat.Parse("table")
+
+		self.assertEqual("'table' is not an item format.", str(context.exception))
 
 	def test_ParseUnknown(self) -> None:
 		"""An unknown value is an error naming the enumeration and listing the allowed values."""

@@ -112,12 +112,13 @@ Questions
 *********
 
 =============================================  ==========================================================================
-``add-proposal QID --title=``                  Add a proposal; prints its label.
-``update-proposal QID LABEL``                  Change a proposal's title or description.
-``withdraw-proposal QID LABEL``                Withdraw a proposal; labels are never reused.
-``recommend QID LABEL --reason[-file]=``       Recommend a proposal.
-``answer QID [--choose=] [--answer[-file]=]``  Record the answer; status becomes ``answered``.
-``mark-asked QID...``                          Record that questions were presented.
+``add-proposal QUESTION-ID --title=``          Add a proposal; prints its label.
+``update-proposal QUESTION-ID LABEL``          Change a proposal's title or description.
+``withdraw-proposal QUESTION-ID LABEL``        Withdraw a proposal; labels are never reused.
+``recommend QUESTION-ID LABEL``                Recommend a proposal; ``--reason[-file]``.
+``answer QUESTION-ID``                         Record the answer: ``--choose=LABEL`` and/or ``--answer[-file]``;
+                                               status becomes ``answered``.
+``mark-asked QUESTION-ID...``                  Record that questions were presented.
 =============================================  ==========================================================================
 
 .. _COMMANDS/Pipelines:
@@ -136,10 +137,13 @@ Pipelines
 Rollouts
 ********
 
+``ROLLOUT-ID`` is the rollout's ID, e.g. ``X-R1``; ``PREFIX`` the prefix of a repository the rollout applies to, e.g.
+``VM``.
+
 =============================================  ==========================================================================
-``add-target RID PREFIX...``                   Add repositories to a rollout, in state ``pending``.
-``remove-target RID PREFIX``                   Remove a repository from a rollout.
-``update-target RID PREFIX``                   ``--state``, ``--branch``, ``--pr`` (implies ``pr-created``),
+``add-target ROLLOUT-ID PREFIX...``            Add repositories to a rollout, in state ``pending``.
+``remove-target ROLLOUT-ID PREFIX``            Remove a repository from a rollout.
+``update-target ROLLOUT-ID PREFIX``            ``--state``, ``--branch``, ``--pr`` (implies ``pr-created``),
                                                ``--pipeline=URL --result= --next-action=``, ``--comment[-file]``.
                                                Prints the rollout's status and progress.
 =============================================  ==========================================================================

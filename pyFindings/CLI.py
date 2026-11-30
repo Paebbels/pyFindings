@@ -36,7 +36,16 @@ A command writes its **result** - an ID, a list of items, JSON - to *STDOUT* as 
 another program such as ``jq``. Messages for a human go through the terminal application's ``Write***`` methods;
 errors and their notes go to *STDERR*.
 
-Exit codes: ``0`` success, ``1`` error, ``2`` usage error, ``255`` a check found problems (``validate``, ``doctor``).
+.. rubric:: Exit codes
+
+======  ===============================================================================================================
+Code    Meaning
+======  ===============================================================================================================
+0       Success.
+1       Error, e.g. an unknown ID or a value that isn't allowed. Nothing was written.
+2       Usage error: an unknown option or a missing argument.
+255     ``validate`` or ``doctor`` found problems.
+======  ===============================================================================================================
 """
 from argparse                                 import ArgumentError, Namespace, RawDescriptionHelpFormatter
 from datetime                                 import datetime, timedelta, timezone
@@ -1151,7 +1160,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("add-proposal", help="Add a proposal to a question; prints its label.")
 	@DirOption
-	@StringArgument("id", "QID", help="The question.")
+	@StringArgument("id", "QUESTION-ID", help="The question.")
 	@LongValuedFlag("--title", dest="title", metaName="TEXT", help="One-line title.")
 	@TextOptions("description", "Consequences, effort, risks")
 	def HandleAddProposal(self, args: Namespace) -> None:
@@ -1168,7 +1177,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("update-proposal", help="Change a proposal.")
 	@DirOption
-	@StringArgument("id", "QID", help="The question.")
+	@StringArgument("id", "QUESTION-ID", help="The question.")
 	@StringArgument("label", "LABEL", help="The proposal's label.")
 	@LongValuedFlag("--title", dest="title", metaName="TEXT", optional=True, help="New title.")
 	@TextOptions("description", "New description; empty removes it")
@@ -1186,7 +1195,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("withdraw-proposal", help="Withdraw a proposal; its label is not reused.")
 	@DirOption
-	@StringArgument("id", "QID", help="The question.")
+	@StringArgument("id", "QUESTION-ID", help="The question.")
 	@StringArgument("label", "LABEL", help="The proposal's label.")
 	def HandleWithdrawProposal(self, args: Namespace) -> None:
 		"""
@@ -1201,7 +1210,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("recommend", help="Recommend a proposal and say why.")
 	@DirOption
-	@StringArgument("id", "QID", help="The question.")
+	@StringArgument("id", "QUESTION-ID", help="The question.")
 	@StringArgument("label", "LABEL", help="The recommended proposal.")
 	@TextOptions("reason", "Why this proposal")
 	def HandleRecommend(self, args: Namespace) -> None:
@@ -1218,7 +1227,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("answer", help="Record the answer to a question.")
 	@DirOption
-	@StringArgument("id", "QID", help="The question.")
+	@StringArgument("id", "QUESTION-ID", help="The question.")
 	@LongValuedFlag("--choose", dest="choose", metaName="LABEL", optional=True, help="The chosen proposal.")
 	@TextOptions("answer", "The answer")
 	@LongValuedFlag("--by", dest="by", metaName="WHO", optional=True, help="Who answered (default: human).")
@@ -1236,7 +1245,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("mark-asked", help="Record that questions were presented.")
 	@DirOption
-	@StringListArgument("ids", "QID", help="The questions.")
+	@StringListArgument("ids", "QUESTION-ID", help="The questions.")
 	def HandleMarkAsked(self, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``mark-asked``: set ``last-asked-at`` and increase ``ask-count``.
@@ -1337,7 +1346,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("add-target", help="Add repositories to a rollout.")
 	@DirOption
-	@StringArgument("id", "RID", help="The rollout.")
+	@StringArgument("id", "ROLLOUT-ID", help="The rollout.")
 	@StringListArgument("prefixes", "PREFIX", help="Prefixes of the repositories.")
 	def HandleAddTarget(self, args: Namespace) -> None:
 		"""
@@ -1352,7 +1361,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("remove-target", help="Remove a repository from a rollout.")
 	@DirOption
-	@StringArgument("id", "RID", help="The rollout.")
+	@StringArgument("id", "ROLLOUT-ID", help="The rollout.")
 	@StringArgument("prefix", "PREFIX", help="Prefix of the repository.")
 	def HandleRemoveTarget(self, args: Namespace) -> None:
 		"""
@@ -1367,7 +1376,7 @@ class Application(TerminalApplication, ArgParseHelperMixin):
 
 	@CommandHandler("update-target", help="Record a rollout's progress in one repository.")
 	@DirOption
-	@StringArgument("id", "RID", help="The rollout.")
+	@StringArgument("id", "ROLLOUT-ID", help="The rollout.")
 	@StringArgument("prefix", "PREFIX", help="Prefix of the repository.")
 	@LongValuedFlag("--state", dest="state", metaName="|".join(RolloutState), optional=True, help="New state; --pr implies pr-created.")
 	@LongValuedFlag("--branch", dest="branch", metaName="BRANCH", optional=True, help="Branch the change is made on.")

@@ -101,7 +101,9 @@ Fields
      - ``related-ids``          | related items, also in other repositories; kept both ways
      - ``related-issues``       | ``#12``, ``owner/repo#12`` or a URL
      - ``related-pullrequests`` | like ``related-issues``
-     - ``created-at``, ``created-by``, ``last-updated-at``
+     - ``created-at``           | when the item was created
+     - ``created-by``           | who created it: ``claude`` or a person's name
+     - ``last-updated-at``      | when the item was last changed
    - finding, todo
      - ``effort``               | ``xs`` (an hour), ``s`` (half a day), ``m`` (two days), ``l`` (a week), ``xl`` (more)
      - ``pipelines``            | one entry per investigated CI run
@@ -112,16 +114,23 @@ Fields
        - ``comment``            | Markdown
    - question
      - ``proposals``            | by label ``A``, ``B``, ...; labels are never reused
-       - ``title``, ``description``, ``withdrawn``
+       - ``title``              | one line: the option
+       - ``description``        | Markdown: consequences, effort, risks
+       - ``withdrawn``          | ``true`` if the option is no longer offered
      - ``recommended``          | label of the recommended proposal
      - ``recommendation``       | Markdown: why
-     - ``chosen``, ``answer``, ``answered-at``, ``answered-by``
-     - ``last-asked-at``, ``ask-count`` | when and how often it was presented
+     - ``chosen``               | label of the proposal the human chose
+     - ``answer``               | Markdown: the human's answer in their words
+     - ``answered-at``          | when the answer was recorded
+     - ``answered-by``          | who answered
+     - ``last-asked-at``        | when the question was last presented
+     - ``ask-count``            | how often it was presented
    - rollout
      - ``effort``               | like a finding's
      - ``repositories``         | by prefix: the repositories the change applies to
        - ``state``              | ``pending``, ``on-hold``, ``pr-created``, ``pr-merged``
-       - ``branch``, ``pull-request``
+       - ``branch``             | the branch carrying the change
+       - ``pull-request``       | ``#12``, ``owner/repo#12`` or a URL
        - ``pipelines``          | like a finding's
        - ``comment``            | Markdown
        - ``updated-at``         | when the state last changed

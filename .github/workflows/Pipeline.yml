@@ -1,0 +1,32 @@
+name: Pipeline
+run-name: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+# Every Friday at 22:00 - rerun pipeline to check for dependency-based issues
+    - cron: '0 22 * * 5'
+
+permissions:
+  actions:  write
+  contents: write
+  pages:    write
+  id-token: write
+
+jobs:
+  Pipeline:
+    uses: pyTooling/Actions/.github/workflows/CompletePipeline.yml@r9
+    with:
+      package_name:                 'pyFindings'
+      unittest_python_version_list: '3.15'
+      unittest_system_list:         'ubuntu ubuntu-arm macos macos-arm'   # fcntl locking: no Windows support
+      apptest:                      'true'
+      apptest_system_list:          'ubuntu ubuntu-arm macos macos-arm'
+      bandit:                       'true'
+      pylint:                       'false'
+      codecov:                      'false'
+      codacy:                       'false'
+      dorny:                        'true'
+    secrets:
+      PYPI_TOKEN:    ${{ secrets.PYPI_TOKEN }}

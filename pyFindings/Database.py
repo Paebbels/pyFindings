@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -25,153 +30,363 @@
 #
 """
 The three file types of a data directory: the repository index, a repository's database and its archive.
+
+A file is created in one of two ways:
+
+* by its constructor - a new, empty file, built in code and not yet written,
+* by :meth:`YAMLFile.Load` - an existing file, read in round-trip mode, so comments, key order and the style of
+  scalars survive a write.
 """
-from pathlib import Path
-from typing  import Any, ClassVar, Iterator, cast
+from io                       import StringIO
+from os                       import chmod, replace
+from pathlib                  import Path
+from tempfile                 import NamedTemporaryFile
+from typing                   import TYPE_CHECKING, Any, ClassVar, Iterable, Iterator, Optional as Nullable, Self, cast
 
-from pyTooling.Decorators import export, readonly
-from pyTooling.Versioning import SemanticVersion
-from ruamel.yaml.comments import CommentedMap, CommentedSeq
+from ruamel.yaml              import YAML
+from ruamel.yaml.comments     import CommentedMap, CommentedSeq
+from ruamel.yaml.error        import YAMLError
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from pyFindings         import FindingsError
-from pyFindings.Model   import ItemId, Kind, SECTIONS
-from pyFindings.Storage import BlockSequence, DumpYAMLString, LoadYAML, LoadYAMLString, ToPlain
+from pyTooling.Common         import getFullyQualifiedName
+from pyTooling.Decorators     import export, readonly
+from pyTooling.MetaClasses    import ExtendedType
+from pyTooling.Versioning     import SemanticVersion
+
+from pyFindings               import DataDirectoryError, FileFormatError, ItemError
+from pyFindings.Item          import ITEM_CLASSES, Item, Node
+from pyFindings.Model         import Counter, ItemId, Kind, Timestamp
+
+if TYPE_CHECKING:
+	from pyFindings.Workspace   import Workspace
+
+
+__all__ = ["SCHEMA_URL", "INDEX_FILE_NAME", "DATABASE_SUFFIX", "ARCHIVE_SUFFIX"]
+
+SCHEMA_URL = "https://Paebbels.GitHub.io/pyFindings/Schemas/"
+"""Where the schemas are published; a schema's ``$id`` is this URL plus its file name."""
 
 INDEX_FILE_NAME = "repositories.yaml"
+"""File name of the repository index."""
 
-SCHEMA_URL = "https://Paebbels.GitHub.io/pyFindings/Schemas/"   #: Where the schemas are published, matching their ``$id``.
+DATABASE_SUFFIX = ".findings.yaml"
+"""Suffix of a database file, following the repository name."""
 
-_INDEX_TEMPLATE = """\
-# yaml-language-server: $schema={schemaUrl}
-# Index of all findings databases: prefix -> repository.
-# Do not edit by hand - use 'findings init' (see README.md).
-format-version: "{version}"
-repositories: {{}}
-"""
-
-_DATABASE_TEMPLATE = """\
-# yaml-language-server: $schema={schemaUrl}
-# Findings database of repository '{name}' (prefix {prefix}).
-# Do not edit by hand - use 'findings' (see README.md).
-format-version: "{version}"
-repository:
-  name: {name}
-  prefix: {prefix}
-next-number:
-  finding: 1
-  question: 1
-findings: []
-todos: []
-questions: []
-"""
-
-_ARCHIVE_TEMPLATE = """\
-# yaml-language-server: $schema={schemaUrl}
-# Archive of repository '{name}' (prefix {prefix}): items moved here by 'findings renumber'.
-# Do not edit by hand.
-format-version: "{version}"
-repository:
-  name: {name}
-  prefix: {prefix}
-renumberings: []
-"""
+ARCHIVE_SUFFIX = ".archive.yaml"
+"""Suffix of an archive file, following the repository name."""
 
 
 @export
-class YAMLFile:
+class YAMLFile(metaclass=ExtendedType, slots=True):
 	"""
-	Base-class of a YAML file of the data directory, loaded in round-trip mode and written back on demand.
+	Base-class of a YAML file of the data directory.
+
+	A new file starts with a comment naming its schema, so an editor with a YAML language server validates it while it
+	is edited by hand.
 	"""
-	#: Structure version written into new files (``format-version``).
-	SCHEMA_VERSION_LATEST: ClassVar[SemanticVersion] = SemanticVersion(0, 1)
 
-	#: JSON schema file per structure version, in :mod:`pyFindings.Resources`. A later version is added beside the one in
-	#: use, not instead of it, so a file written for an older structure keeps a schema to be checked against.
-	SCHEMA_FILES: ClassVar[dict[SemanticVersion, Path]] = {}
+	SCHEMA_VERSION_LATEST: ClassVar[SemanticVersion] = SemanticVersion(0, 1)  #: Structure version written into new files.
+	SCHEMA_FILES:          ClassVar[dict[SemanticVersion, Path]]              #: Schema file per structure version, in :mod:`pyFindings.Resources`.
 
-	_path:  Path          #: Location of the file.
-	_data:  CommentedMap  #: The file's content.
-	_dirty: bool          #: ``True``, if the content changed since loading.
+	_path:   Path                   #: Location of the file.
+	_root:   CommentedMap           #: The file's content.
+	_dirty:  bool                   #: ``True``, if the content changed since it was loaded or written.
+	_parent: Nullable["Workspace"]  #: The workspace the file belongs to.
+
+	def __init__(self, path: Path, *, parent: Nullable["Workspace"] = None) -> None:
+		"""
+		Initializes a new file holding only ``format-version``; derived classes add their content.
+
+		:param path:        Location of the file.
+		:param parent:      Optional, the workspace.
+		:raises ValueError: If parameter 'path' is None.
+		:raises TypeError:  If parameter 'path' is not of type :class:`~pathlib.Path`.
+		"""
+		if path is None:
+			raise ValueError("Parameter 'path' is None.")
+		elif not isinstance(path, Path):
+			ex = TypeError("Parameter 'path' is not of type 'Path'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(path)}'.")
+			raise ex
+
+		self._path =   path
+		self._root =   CommentedMap()
+		self._dirty =  True
+		self._parent = parent
+
+		self._root["format-version"] = DoubleQuotedScalarString(str(self.SCHEMA_VERSION_LATEST))
+
+	def _SetStartComment(self, *lines: str) -> None:
+		"""
+		Write the comment at the top of a new file: the schema line, then the given lines.
+
+		:param lines: Lines describing the file.
+		"""
+		schemaUrl = SCHEMA_URL + self.SCHEMA_FILES[self.SCHEMA_VERSION_LATEST].name
+		self._root.yaml_set_start_comment("\n".join((f"yaml-language-server: $schema={schemaUrl}", *lines)))
 
 	@classmethod
-	def _TemplateValues(cls) -> dict[str, str]:
+	def Load(cls, path: Path, *, parent: Nullable["Workspace"] = None) -> Self:
 		"""
-		Return the values every file template needs: the structure version and the URL of its schema.
+		Read a file.
 
-		:returns: ``version`` and ``schemaUrl``.
+		:param path:               Location of the file.
+		:param parent:             Optional, the workspace.
+		:returns:                  The file.
+		:raises DataDirectoryError: If the file doesn't exist.
+		:raises FileFormatError:   If the file isn't YAML, or its root isn't a mapping.
 		"""
-		return {
-			"version":   str(cls.SCHEMA_VERSION_LATEST),
-			"schemaUrl": SCHEMA_URL + cls.SCHEMA_FILES[cls.SCHEMA_VERSION_LATEST].name,
-		}
+		try:
+			with path.open(encoding="utf-8") as file:
+				root = cls._CreateYAML().load(file)
+		except FileNotFoundError as cause:
+			raise DataDirectoryError(f"File '{path}' doesn't exist.") from cause
+		except YAMLError as cause:
+			ex = FileFormatError(f"File '{path}' isn't valid YAML.")
+			ex.add_note(str(cause))
+			raise ex from cause
 
-	def __init__(self, path: Path, data: CommentedMap) -> None:
-		"""
-		Initializes a YAML file from its content.
+		if not isinstance(root, CommentedMap):
+			ex = FileFormatError(f"File '{path}' has no mapping at its root.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(root)}'.")
+			raise ex
 
-		:param path: Location of the file.
-		:param data: The file's content.
+		instance = cls.__new__(cls)
+		instance._path =   path
+		instance._root =   root
+		instance._dirty =  False
+		instance._parent = parent
+
+		return instance
+
+	@classmethod
+	def _CreateYAML(cls) -> YAML:
 		"""
-		self._path =  path
-		self._data =  data
-		self._dirty = False
+		Create a round-trip YAML processor with the layout of the data files.
+
+		Layout: mappings indented by 2, sequence items as ``  - key: value``, no line wrapping.
+
+		:returns: The YAML processor.
+		"""
+		yaml = YAML(typ="rt")
+		yaml.preserve_quotes = True
+		yaml.indent(mapping=2, sequence=4, offset=2)
+		yaml.width = 4096
+
+		return yaml
+
+	@classmethod
+	def Dump(cls, data: Any) -> str:
+		"""
+		Serialize data in the layout of the data files.
+
+		:param data: A mapping or sequence, e.g. :attr:`Root` or an item's :attr:`~pyFindings.Item.Node.YAMLNode`.
+		:returns:    The YAML text.
+		"""
+		stream = StringIO()
+		cls._CreateYAML().dump(data, stream)
+
+		return stream.getvalue()
 
 	@readonly
 	def Path(self) -> Path:
 		"""
-		Read-only property to access the file's location.
+		Read-only property to access the file's location (:attr:`_path`).
 
 		:returns: Path of the file.
 		"""
 		return self._path
 
 	@readonly
-	def Data(self) -> CommentedMap:
+	def Root(self) -> CommentedMap:
 		"""
-		Read-only property to access the file's content.
+		Read-only property to access the file's content (:attr:`_root`).
 
 		:returns: The root mapping.
 		"""
-		return self._data
+		return self._root
+
+	@readonly
+	def Parent(self) -> Nullable["Workspace"]:
+		"""
+		Read-only property to access the workspace the file belongs to (:attr:`_parent`).
+
+		:returns: The workspace, or ``None``.
+		"""
+		return self._parent
+
+	@readonly
+	def SchemaVersion(self) -> Nullable[SemanticVersion]:
+		"""
+		Read-only property returning the structure version the file states in ``format-version``.
+
+		:returns: The version, or ``None`` if it is missing or isn't a version.
+		"""
+		if (stated := self._root.get("format-version")) is None:
+			return None
+
+		try:
+			return SemanticVersion.Parse(str(stated))
+		except ValueError:
+			return None
 
 	@readonly
 	def IsDirty(self) -> bool:
 		"""
-		Read-only property telling whether the content changed since loading.
+		Read-only property telling whether the content changed since it was loaded or written (:attr:`_dirty`).
 
 		:returns: ``True``, if the file has to be written.
 		"""
 		return self._dirty
 
 	def MarkDirty(self) -> None:
-		"""Mark the content as changed, so the next commit writes the file."""
+		"""
+		Mark the content as changed, so the next commit writes the file.
+		"""
 		self._dirty = True
-
-	def MarkClean(self) -> None:
-		"""Mark the content as written."""
-		self._dirty = False
-
-	def Plain(self) -> dict[str, Any]:
-		"""
-		Return the content as plain JSON-compatible data, e.g. for schema validation.
-
-		:returns: The content.
-		"""
-		return cast(dict[str, Any], ToPlain(self._data))
 
 	def Text(self) -> str:
 		"""
 		Serialize the content.
 
-		:returns: The YAML text of the file.
+		:returns: The file's YAML text.
 		"""
-		return DumpYAMLString(self._data)
+		return self.Dump(self._root)
+
+	def Write(self) -> None:
+		"""
+		Replace the file's content in one step.
+
+		The text goes into a temporary file in the same directory, which then replaces the file: readers see either the
+		old or the new content, never a partial one. An existing file keeps its permissions.
+
+		:raises DataDirectoryError: If the file can't be written.
+		"""
+		try:
+			mode = self._path.stat().st_mode & 0o7777 if self._path.exists() else 0o644
+			with NamedTemporaryFile(
+				"w", encoding="utf-8", dir=self._path.parent, prefix=f".{self._path.name}.", suffix=".tmp", delete=False
+			) as file:
+				file.write(self.Text())
+				temporary = Path(file.name)
+			chmod(temporary, mode)
+			replace(temporary, self._path)
+		except OSError as cause:
+			raise DataDirectoryError(f"File '{self._path}' can't be written.") from cause
+
+		self._dirty = False
+
+
+@export
+class Repository(Node):
+	"""
+	A repository registered in ``repositories.yaml``: its prefix, name, and optionally its local path and remote.
+	"""
+
+	_KEY_ORDER: ClassVar[tuple[str, ...]] = ("name", "path", "remote")  #: Order of the keys.
+
+	_prefix: str  #: The repository's ID prefix, its key in ``repositories``.
+
+	def __init__(
+		self,
+		prefix: str,
+		name:   str,
+		path:   Nullable[Path] = None,
+		remote: Nullable[str] = None,
+		*,
+		parent: Nullable["RepositoryIndex"] = None
+	) -> None:
+		"""
+		Initializes a repository entry.
+
+		:param prefix:      The ID prefix.
+		:param name:        The repository name.
+		:param path:        Optional, local path of its git working copy.
+		:param remote:      Optional, URL of its upstream remote.
+		:param parent:      Optional, the index.
+		:raises ValueError: If parameter 'prefix' is None.
+		:raises TypeError:  If parameter 'prefix' is not of type :class:`str`.
+		:raises ValueError: If parameter 'name' is None.
+		:raises TypeError:  If parameter 'name' is not of type :class:`str`.
+		"""
+		super().__init__(parent=parent)
+
+		for parameterName, value in (
+			("prefix", prefix),
+			("name",   name)
+		):
+			if value is None:
+				raise ValueError(f"Parameter '{parameterName}' is None.")
+			elif not isinstance(value, str):
+				ex = TypeError(f"Parameter '{parameterName}' is not of type 'str'.")
+				ex.add_note(f"Got type '{getFullyQualifiedName(value)}'.")
+				raise ex
+
+		self._prefix = prefix
+		self._Set("name", name)
+		self._Set("path", None if path is None else str(path))
+		self._Set("remote", remote)
+
+	@classmethod
+	def ParseRepository(cls, prefix: str, node: CommentedMap, *, parent: Nullable["RepositoryIndex"] = None) -> Self:
+		"""
+		Wrap the mapping of a repository entry loaded from a file.
+
+		:param prefix: The ID prefix.
+		:param node:   The mapping.
+		:param parent: Optional, the index.
+		:returns:      The repository entry.
+		"""
+		repository = cls.Parse(node, parent=parent)
+		repository._prefix = prefix
+
+		return repository
+
+	@readonly
+	def Prefix(self) -> str:
+		"""
+		Read-only property to access the ID prefix (:attr:`_prefix`).
+
+		:returns: The prefix.
+		"""
+		return self._prefix
+
+	@readonly
+	def Name(self) -> str:
+		"""
+		Read-only property to access the repository name.
+
+		:returns: The name.
+		"""
+		return str(self._node["name"])
+
+	@readonly
+	def WorkingCopy(self) -> Nullable[Path]:
+		"""
+		Read-only property to access the local path of the repository's git working copy.
+
+		:returns: The path, or ``None``.
+		"""
+		value = self._Get("path")
+
+		return None if value is None else Path(str(value))
+
+	@readonly
+	def Remote(self) -> Nullable[str]:
+		"""
+		Read-only property to access the URL of the upstream remote.
+
+		:returns: The URL, or ``None``.
+		"""
+		value = self._Get("remote")
+
+		return None if value is None else str(value)
 
 
 @export
 class RepositoryIndex(YAMLFile):
 	"""
-	``repositories.yaml``: maps each ID prefix to a repository name and, optionally, its path and remote.
+	``repositories.yaml``: maps each ID prefix to a repository.
 
 	.. code-block:: yaml
 
@@ -183,69 +398,72 @@ class RepositoryIndex(YAMLFile):
 
 	SCHEMA_FILES: ClassVar[dict[SemanticVersion, Path]] = {
 		SemanticVersion(0, 1): Path("Repositories-v0.1.schema.json"),
-	}
+	}  #: Schema file per structure version.
 
-	@classmethod
-	def Load(cls, path: Path) -> "RepositoryIndex":
+	def __init__(self, path: Path, *, parent: Nullable["Workspace"] = None) -> None:
 		"""
-		Load the index, or start an empty one if the file doesn't exist yet.
+		Initializes an empty index (not yet written).
 
-		:param path: Location of ``repositories.yaml``.
-		:returns:    The index.
+		:param path:   Location of ``repositories.yaml``.
+		:param parent: Optional, the workspace.
 		"""
-		if path.exists():
-			return cls(path, LoadYAML(path))
-		return cls(path, LoadYAMLString(_INDEX_TEMPLATE.format(**cls._TemplateValues())))
+		super().__init__(path, parent=parent)
+
+		self._root["repositories"] = CommentedMap()
+		self._SetStartComment("Index of all findings databases: prefix -> repository.", "Change with 'findings init'.")
 
 	@readonly
-	def Repositories(self) -> CommentedMap:
+	def Repositories(self) -> dict[str, Repository]:
 		"""
-		Read-only property to access the repositories.
+		Read-only property returning the registered repositories.
 
-		:returns: Mapping of prefix to repository entry (``name``, ``path``, ``remote``).
+		:returns: Repository entries by prefix.
 		"""
-		repositories = self._data.get("repositories")
-		return repositories if repositories is not None else CommentedMap()
+		return {
+			str(prefix): Repository.ParseRepository(str(prefix), node, parent=self)
+			for prefix, node in (self._root.get("repositories") or {}).items()
+		}
 
-	def Lookup(self, selector: str) -> tuple[str, str] | None:
+	def Lookup(self, selector: str) -> Nullable[Repository]:
 		"""
 		Find a repository by prefix or name.
 
-		:param selector: A prefix (``VM``) or repository name (``pyVHDLModel``).
-		:returns:        Prefix and name, or ``None`` if neither matches.
+		:param selector: A prefix (``VM``) or a repository name (``pyVHDLModel``).
+		:returns:        The repository entry, or ``None`` if neither matches.
 		"""
-		for prefix, entry in self.Repositories.items():
-			if selector == prefix or selector == entry.get("name"):
-				return str(prefix), str(entry["name"])
-		return None
+		return next(
+			(repository for repository in self.Repositories.values() if selector in (repository.Prefix, repository.Name)),
+			None
+		)
 
-	def NameOf(self, prefix: str) -> str | None:
+	def GetByPrefix(self, prefix: str) -> Nullable[Repository]:
 		"""
-		Return the repository name of a prefix.
+		Return the repository of a prefix.
 
 		:param prefix: The prefix.
-		:returns:      The repository name, or ``None`` for an unknown prefix.
+		:returns:      The repository entry, or ``None`` for an unknown prefix.
 		"""
-		entry = self.Repositories.get(prefix)
-		return None if entry is None else str(entry["name"])
+		return self.Repositories.get(prefix)
 
-	def Add(self, prefix: str, name: str, path: str | None, remote: str | None) -> None:
+	def Register(self, repository: Repository) -> None:
 		"""
 		Register a repository.
 
-		:param prefix: The new prefix.
-		:param name:   The repository name.
-		:param path:   Optional, local path of its git working copy.
-		:param remote: Optional, URL of its upstream remote.
+		:param repository:  The repository entry.
+		:raises ValueError: If parameter 'repository' is None.
+		:raises TypeError:  If parameter 'repository' is not of type :class:`Repository`.
 		"""
-		repositories = self._data["repositories"]
+		if repository is None:
+			raise ValueError("Parameter 'repository' is None.")
+		elif not isinstance(repository, Repository):
+			ex = TypeError("Parameter 'repository' is not of type 'Repository'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(repository)}'.")
+			raise ex
+
+		repositories = self._root["repositories"]
 		repositories.fa.set_block_style()
-		entry = CommentedMap(name=name)
-		if path:
-			entry["path"] = path
-		if remote:
-			entry["remote"] = remote
-		repositories[prefix] = entry
+		repositories[repository.Prefix] = repository.YAMLNode
+		repository.Parent = self
 		self.MarkDirty()
 
 
@@ -257,272 +475,300 @@ class Database(YAMLFile):
 
 	SCHEMA_FILES: ClassVar[dict[SemanticVersion, Path]] = {
 		SemanticVersion(0, 1): Path("Findings-v0.1.schema.json"),
-	}
+	}  #: Schema file per structure version.
 
-	_name: str  #: Repository name; the file is named after it.
-
-	def __init__(self, name: str, path: Path, data: CommentedMap) -> None:
+	def __init__(
+		self,
+		path:           Path,
+		name:           str,
+		prefix:         str,
+		repositoryPath: Nullable[Path] = None,
+		remote:         Nullable[str] = None,
+		*,
+		parent:         Nullable["Workspace"] = None
+	) -> None:
 		"""
-		Initializes a database from its content.
+		Initializes an empty database (not yet written).
 
-		:param name: Repository name.
-		:param path: Location of the file.
-		:param data: The file's content.
-		"""
-		super().__init__(path, data)
-		self._name = name
-
-	@classmethod
-	def Load(cls, name: str, path: Path) -> "Database":
-		"""
-		Load a database file.
-
-		:param name: Repository name.
-		:param path: Location of the file.
-		:returns:    The database.
-		"""
-		return cls(name, path, LoadYAML(path))
-
-	@classmethod
-	def New(cls, name: str, path: Path, prefix: str, repositoryPath: str | None, remote: str | None) -> "Database":
-		"""
-		Create an empty database (not yet written).
-
-		:param name:           Repository name.
 		:param path:           Location of the file.
+		:param name:           Repository name.
 		:param prefix:         The repository's ID prefix.
 		:param repositoryPath: Optional, local path of the git working copy.
 		:param remote:         Optional, URL of the upstream remote.
-		:returns:              The database, marked as changed.
+		:param parent:         Optional, the workspace.
 		"""
-		data = LoadYAMLString(_DATABASE_TEMPLATE.format(name=name, prefix=prefix, **cls._TemplateValues()))
-		repository = data["repository"]
-		if repositoryPath:
-			repository["path"] = repositoryPath
-		if remote:
+		super().__init__(path, parent=parent)
+
+		repository = CommentedMap(name=name, prefix=prefix)
+		if repositoryPath is not None:
+			repository["path"] = str(repositoryPath)
+		if remote is not None:
 			repository["remote"] = remote
-		database = cls(name, path, data)
-		database.MarkDirty()
-		return database
+
+		self._root["repository"] =  repository
+		self._root["next-number"] = CommentedMap((counter.value, 1) for counter in Counter)
+		for kind in Kind:
+			self._root[kind.Section] = CommentedSeq()
+		self._SetStartComment(f"Findings database of repository '{name}' (prefix {prefix}).", "Change with the 'findings' program.")
 
 	@readonly
 	def Name(self) -> str:
 		"""
-		Read-only property to access the repository name.
+		Read-only property returning the repository name, taken from the file name.
 
 		:returns: Repository name.
 		"""
-		return self._name
+		return self._path.name.removesuffix(DATABASE_SUFFIX)
 
 	@readonly
 	def Prefix(self) -> str:
 		"""
-		Read-only property to access the repository's ID prefix.
+		Read-only property returning the repository's ID prefix.
 
 		:returns: The prefix, e.g. ``VM``.
 		"""
-		return str(self._data["repository"]["prefix"])
+		return str(self._root["repository"]["prefix"])
 
-	def Items(self, sections: tuple[str, ...] = SECTIONS) -> Iterator[tuple[str, CommentedMap]]:
+	def NextNumber(self, counter: Counter) -> int:
 		"""
-		Iterate over items.
+		Return the next number of a sequence.
 
-		:param sections: Optional, the lists to visit. Default: all three.
-		:returns:        Pairs of list name and item.
+		:param counter: The sequence.
+		:returns:       The number the next ID gets.
 		"""
-		for section in sections:
-			for item in self._data.get(section) or ():
-				yield section, item
+		return int(self._root["next-number"][counter.value])
+
+	def SetNextNumber(self, counter: Counter, number: int) -> None:
+		"""
+		Set the next number of a sequence, e.g. after renumbering.
+
+		:param counter: The sequence.
+		:param number:  The number the next ID gets.
+		"""
+		self._root["next-number"][counter.value] = number
+		self.MarkDirty()
+
+	def AllocateId(self, kind: Kind) -> ItemId:
+		"""
+		Take the next number of a kind's sequence. The number is never given out again.
+
+		:param kind: The kind of the new item.
+		:returns:    The new ID, e.g. ``VM24``.
+		"""
+		number = self.NextNumber(kind.Counter)
+		self.SetNextNumber(kind.Counter, number + 1)
+
+		return ItemId(self.Prefix, kind.Counter, number)
+
+	def _Section(self, kind: Kind) -> CommentedSeq:
+		"""
+		Return the list holding the items of a kind, prepared for appending in block style.
+
+		:param kind: The kind.
+		:returns:    The list.
+		"""
+		if (sequence := self._root.get(kind.Section)) is None:
+			sequence = CommentedSeq()
+			self._root[kind.Section] = sequence
+		sequence.fa.set_block_style()
+
+		return cast(CommentedSeq, sequence)
+
+	def Items(self, kinds: Iterable[Kind] = Kind) -> Iterator[Item]:
+		"""
+		Iterate over the items of the given kinds, in file order.
+
+		:param kinds: Optional, the kinds to visit. Default: all.
+		:returns:     The items.
+		"""
+		for kind in kinds:
+			itemClass = ITEM_CLASSES[kind]
+			for node in self._root.get(kind.Section) or ():
+				yield itemClass.Parse(node, parent=self)
 
 	def Ids(self) -> set[str]:
 		"""
 		Return the IDs of all items.
 
-		:returns: The IDs.
+		:returns: The IDs as written.
 		"""
-		return {str(item["id"]) for _, item in self.Items()}
+		return {str(item.YAMLNode["id"]) for item in self.Items()}
 
-	def Find(self, itemId: str) -> tuple[str, int, CommentedMap] | None:
+	def GetItem(self, itemId: ItemId) -> Nullable[Item]:
 		"""
 		Find an item by ID.
 
 		:param itemId: The ID.
-		:returns:      List name, position and item, or ``None``.
+		:returns:      The item, or ``None``.
 		"""
-		for section in SECTIONS:
-			for position, item in enumerate(self._data.get(section) or ()):
-				if item["id"] == itemId:
-					return section, position, item
-		return None
+		return next((item for item in self.Items() if str(item.YAMLNode["id"]) == str(itemId)), None)
 
-	def Allocate(self, kind: Kind) -> str:
+	def AddItem(self, item: Item) -> None:
 		"""
-		Take the next number of a kind's sequence and return the new ID.
+		Append an item to the list of its kind.
 
-		:param kind: The kind of the new item.
-		:returns:    The new ID, e.g. ``VM24``.
+		:param item:        The item.
+		:raises ValueError: If parameter 'item' is None.
+		:raises TypeError:  If parameter 'item' is not of type :class:`~pyFindings.Item.Item`.
 		"""
-		isQuestion = kind is Kind.Question
-		key = "question" if isQuestion else "finding"
-		number = int(self._data["next-number"][key])
-		self._data["next-number"][key] = number + 1
-		self.MarkDirty()
-		return ItemId.Format(self.Prefix, number, isQuestion)
+		if item is None:
+			raise ValueError("Parameter 'item' is None.")
+		elif not isinstance(item, Item):
+			ex = TypeError("Parameter 'item' is not of type 'Item'.")
+			ex.add_note(f"Got type '{getFullyQualifiedName(item)}'.")
+			raise ex
 
-	def SetNextNumbers(self, finding: int, question: int) -> None:
-		"""
-		Set both counters, e.g. after renumbering.
-
-		:param finding:  Next number for findings and todos.
-		:param question: Next number for questions.
-		"""
-		self._data["next-number"]["finding"] = finding
-		self._data["next-number"]["question"] = question
+		self._Section(item.KIND).append(item.YAMLNode)
+		item.Parent = self
 		self.MarkDirty()
 
-	def _Section(self, section: str) -> CommentedSeq:
-		"""
-		Return a list of items, prepared for appending in block style.
-
-		:param section: ``findings``, ``todos`` or ``questions``.
-		:returns:       The list.
-		"""
-		sequence = cast(CommentedSeq | None, self._data.get(section))
-		if sequence is None:
-			sequence = CommentedSeq()
-			self._data[section] = sequence
-		sequence.fa.set_block_style()
-		return sequence
-
-	def Add(self, section: str, item: CommentedMap) -> None:
-		"""
-		Append an item.
-
-		:param section: ``findings``, ``todos`` or ``questions``.
-		:param item:    The item.
-		"""
-		self._Section(section).append(item)
-		self.MarkDirty()
-
-	def Replace(self, section: str, position: int, item: CommentedMap) -> None:
-		"""
-		Replace an item.
-
-		:param section:  ``findings``, ``todos`` or ``questions``.
-		:param position: Position in the list.
-		:param item:     The new item.
-		"""
-		self._Section(section)[position] = item
-		self.MarkDirty()
-
-	def Remove(self, section: str, position: int) -> None:
+	def RemoveItem(self, item: Item) -> None:
 		"""
 		Remove an item.
 
-		:param section:  ``findings``, ``todos`` or ``questions``.
-		:param position: Position in the list.
+		:param item:       The item.
+		:raises ItemError: If the item isn't stored in this database.
 		"""
-		del self._Section(section)[position]
+		section = self._Section(item.KIND)
+		position = next((index for index, node in enumerate(section) if node is item.YAMLNode), None)
+		if position is None:
+			raise ItemError(f"{item.Id} isn't stored in '{self._path.name}'.")
+
+		del section[position]
 		self.MarkDirty()
 
-	def SetSection(self, section: str, items: list[CommentedMap]) -> None:
+	def ReplaceItems(self, kind: Kind, items: list[Item]) -> None:
 		"""
-		Replace a whole list of items, e.g. after renumbering.
+		Replace the whole list of a kind, e.g. after renumbering.
 
-		:param section: ``findings``, ``todos`` or ``questions``.
-		:param items:   The new items.
+		:param kind:  The kind.
+		:param items: The new list.
 		"""
-		self._data[section] = BlockSequence(items) if items else CommentedSeq()
+		sequence = CommentedSeq(item.YAMLNode for item in items)
+		if items:
+			sequence.fa.set_block_style()
+		self._root[kind.Section] = sequence
+		for item in items:
+			item.Parent = self
 		self.MarkDirty()
+
+	def Statistics(self) -> dict[str, Any]:
+		"""
+		Count the items per kind and status.
+
+		:returns: Prefix, name, next IDs, and per kind: total, open, and count per status.
+		"""
+		kinds = {}
+		for kind in Kind:
+			statuses: dict[str, int] = {}
+			total = 0
+			openCount = 0
+			for item in self.Items((kind, )):
+				total += 1
+				openCount += 0 if item.IsClosed else 1
+				statuses[str(item.Status)] = statuses.get(str(item.Status), 0) + 1
+			kinds[kind.Section] = {"total": total, "open": openCount, "statuses": statuses}
+
+		return {
+			"prefix":   self.Prefix,
+			"name":     self.Name,
+			"next-ids": [str(ItemId(self.Prefix, counter, self.NextNumber(counter))) for counter in Counter],
+			**kinds
+		}
 
 
 @export
 class Archive(YAMLFile):
 	"""
-	``<repo>.archive.yaml``: the history of :meth:`~pyFindings.Workspace.Workspace.Renumber` runs - the old-to-new ID
-	mapping and the closed items moved out of the database.
+	``<repo>.archive.yaml``: the history of ``renumber`` runs - the old-to-new ID mapping and the closed items moved
+	out of the database.
 	"""
 
 	SCHEMA_FILES: ClassVar[dict[SemanticVersion, Path]] = {
 		SemanticVersion(0, 1): Path("Archive-v0.1.schema.json"),
-	}
+	}  #: Schema file per structure version.
 
-	@classmethod
-	def Load(cls, path: Path, name: str, prefix: str) -> "Archive":
+	def __init__(self, path: Path, name: str, prefix: str, *, parent: Nullable["Workspace"] = None) -> None:
 		"""
-		Load an archive, or start an empty one if the file doesn't exist yet.
+		Initializes an empty archive (not yet written).
 
 		:param path:   Location of the file.
 		:param name:   Repository name.
 		:param prefix: The repository's ID prefix.
-		:returns:      The archive.
+		:param parent: Optional, the workspace.
 		"""
-		if path.exists():
-			return cls(path, LoadYAML(path))
-		return cls(path, LoadYAMLString(_ARCHIVE_TEMPLATE.format(name=name, prefix=prefix, **cls._TemplateValues())))
+		super().__init__(path, parent=parent)
 
-	def AddRenumbering(self, at: str, mapping: dict[str, str], archived: list[CommentedMap]) -> None:
-		"""
-		Record a renumbering run.
+		self._root["repository"] =   CommentedMap(name=name, prefix=prefix)
+		self._root["renumberings"] = CommentedSeq()
+		self._SetStartComment(f"Archive of repository '{name}' (prefix {prefix}): items moved here by 'findings renumber'.")
 
-		:param at:       Time of the run.
-		:param mapping:  Old ID to new ID, for every item whose ID changed.
-		:param archived: The closed items moved out of the database.
+	def AddRenumbering(self, mapping: dict[str, str], items: list[Item]) -> None:
 		"""
-		renumberings = self._data.get("renumberings")
+		Record a renumbering run, now.
+
+		:param mapping: Old ID to new ID, for every item whose ID changed.
+		:param items:   The closed items moved out of the database.
+		"""
+		renumberings = self._root.get("renumberings")
 		if renumberings is None:
 			renumberings = CommentedSeq()
-			self._data["renumberings"] = renumberings
+			self._root["renumberings"] = renumberings
 		renumberings.fa.set_block_style()
 
-		entry = CommentedMap(at=at)
-		entry["mapping"] = CommentedMap(mapping)
-		entry["archived"] = BlockSequence(archived)
+		archived = CommentedMap()
+		for kind in Kind:
+			if nodes := [item.YAMLNode for item in items if item.KIND is kind]:
+				sequence = CommentedSeq(nodes)
+				sequence.fa.set_block_style()
+				archived[kind.Section] = sequence
+
+		entry = CommentedMap(at=Timestamp.Now())
+		entry["mapping"] =  CommentedMap(mapping)
+		entry["archived"] = archived
 		renumberings.append(entry)
 		self.MarkDirty()
 
-	def History(self, itemId: str) -> list[str]:
+	def _ArchivedItems(self, entry: CommentedMap) -> Iterator[Item]:
 		"""
-		Describe what happened to an ID in renumbering runs, newest first.
+		Iterate over the items archived by one renumbering run.
+
+		:param entry: The run's entry.
+		:returns:     The archived items.
+		"""
+		archived = entry.get("archived") or {}
+		for kind in Kind:
+			for node in archived.get(kind.Section) or ():
+				yield ITEM_CLASSES[kind].Parse(node, parent=self)
+
+	def History(self, itemId: ItemId) -> list[str]:
+		"""
+		Describe what renumbering runs did to an ID, newest first.
 
 		:param itemId: The ID.
 		:returns:      One sentence per event, e.g. ``T121 was renumbered to T7 on 2026-12-01T10:00:00Z.``
 		"""
 		events = []
-		for entry in reversed(self._data.get("renumberings") or ()):
+		for entry in reversed(self._root.get("renumberings") or ()):
 			at = entry["at"]
-			if (newId := (entry.get("mapping") or {}).get(itemId)) is not None:
+			if (newId := (entry.get("mapping") or {}).get(str(itemId))) is not None:
 				events.append(f"{itemId} was renumbered to {newId} on {at}.")
-			for item in entry.get("archived") or ():
-				if item["id"] == itemId:
-					events.append(f"{itemId} was archived on {at} with status '{item['status']}': {item['title']}")
+			for item in self._ArchivedItems(entry):
+				if str(item.YAMLNode["id"]) == str(itemId):
+					events.append(f"{itemId} was archived on {at} with status '{item.Status}': {item.Title}")
+
 		return events
 
-	def FindArchived(self, itemId: str) -> CommentedMap | None:
+	def FindArchived(self, itemId: ItemId) -> Nullable[Item]:
 		"""
 		Return the most recently archived item with an ID.
 
 		:param itemId: The ID.
 		:returns:      The archived item, or ``None``.
 		"""
-		for entry in reversed(self._data.get("renumberings") or ()):
-			for item in entry.get("archived") or ():
-				if item["id"] == itemId:
-					return cast(CommentedMap, item)
+		for entry in reversed(self._root.get("renumberings") or ()):
+			for item in self._ArchivedItems(entry):
+				if str(item.YAMLNode["id"]) == str(itemId):
+					return item
+
 		return None
-
-
-@export
-def CheckNoDuplicates(values: list[str], what: str) -> None:
-	"""
-	Raise an error if a list contains a value twice.
-
-	:param values:         The values.
-	:param what:           Name of the values for the message.
-	:raises FindingsError: If a value occurs twice.
-	"""
-	seen: set[str] = set()
-	for value in values:
-		if value in seen:
-			raise FindingsError(f"{what} '{value}' is given twice.")
-		seen.add(value)

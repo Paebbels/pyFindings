@@ -29,9 +29,10 @@
 # ==================================================================================================================== #
 #
 """Application tests: data directory, repository index, version, help and doctor."""
-from json      import loads as json_loads
+from json       import loads as json_loads
+from subprocess import PIPE, Popen
 
-from tests.app import FindingsTestcase
+from tests.app  import FindingsTestcase
 
 
 class Program(FindingsTestcase):
@@ -74,6 +75,22 @@ class Program(FindingsTestcase):
 		result = self.Run("repos", "--nothing")
 		self.assertExitCode(result, 2)
 		self.assertNotIn("\x1b[", result.stderr)
+
+	def test_ClosedPipe(self) -> None:
+		"""A reader closing the pipe early, like ``head``, ends the program quietly with exit code 141."""
+		process = Popen(
+			[self._CONSOLE_SCRIPT, "version"],
+			stdout=PIPE,
+			stderr=PIPE,
+			cwd=self._workspace,
+			env=self._MergeEnvironment(self._Environment()),
+			text=True,
+		)
+		process.stdout.close()                  # before the program writes its first line
+		_, error = process.communicate(timeout=60.0)
+
+		self.assertEqual(141, process.returncode)
+		self.assertEqual("", error)
 
 	def test_Doctor(self) -> None:
 		"""``doctor`` finds the schemas and the data directory."""

@@ -34,6 +34,7 @@ Code    Meaning
 0       Success.
 1       Error, e.g. an unknown ID or a value that isn't allowed. Nothing was written.
 2       Usage error: an unknown option or a missing argument.
+141     The reader of *STDOUT* closed the pipe early, e.g. ``head``; the rest of the output was dropped.
 255     ``validate`` or ``doctor`` found problems.
 ======  ===============================================================================================================
 

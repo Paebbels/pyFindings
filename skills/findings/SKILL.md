@@ -31,7 +31,7 @@ Reference: `findings help` and `findings help COMMAND`. Schemas: `https://Paebbe
    `findings add-label NAME --description="What it is for."`.
 8. Tell the user the ID of every item you create. Never run `renumber` unless the user asks for it.
 9. Exit codes: `0` ok, `1` error (message and notes on stderr; nothing was written), `2` usage error,
-   `255` `validate`/`doctor` found problems.
+   `141` output cut by a closed pipe (`| head`), `255` `validate`/`doctor` found problems.
 
 ## Which kind?
 

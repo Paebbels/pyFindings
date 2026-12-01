@@ -73,7 +73,7 @@ class FindingsTestcase(ApplicationTestcase):
 
 	def _Environment(self) -> dict[str, Nullable[str]]:
 		"""
-		Return the environment changes for the program: no inherited selection, a fixed author.
+		Return the environment changes for the program: no inherited selection or color setting, a fixed author.
 
 		Everything else - ``PATH``, ``PYTHONPATH`` - is inherited, so the program found is the one installed for the test
 		run.
@@ -85,6 +85,8 @@ class FindingsTestcase(ApplicationTestcase):
 			"FINDINGS_REPO":   None,
 			"CLAUDECODE":      None,
 			"FINDINGS_AUTHOR": "test",
+			"NO_COLOR":        None,
+			"FORCE_COLOR":     None,
 		}
 
 	def Run(self, *arguments: str, stdInput: Nullable[str] = None, workingDirectory: Nullable[Path] = None) -> CompletedProcess:

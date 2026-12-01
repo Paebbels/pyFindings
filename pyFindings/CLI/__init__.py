@@ -133,13 +133,6 @@ class Application(
 		"""
 		super().__init__(Mode.TextToStdOut_ErrorsToStdErr)
 
-		# WORKAROUND: for pyTooling <= 10.3.0 (current release); remove it once the minimum version in pyproject.toml
-		#   includes the fix of https://github.com/pyTooling/pyTooling/issues/766.
-		# TerminalApplication writes ANSI color codes into pipes and files, too. Agents read the output as text, so
-		# colors stay off there.
-		if not (self._stdout.isatty() and self._stderr.isatty()):
-			Application.FOREGROUND = {color: "" for color in TerminalApplication.FOREGROUND}
-
 		ArgParseHelperMixin.__init__(
 			self,
 			prog="findings",
@@ -149,30 +142,6 @@ class Application(
 			add_help=False,
 			allowUnknownArguments=False,
 		)
-
-	def _PrintHeadline(self, width: int = 80) -> None:
-		"""
-		Print the program headline, framed by lines.
-
-		Same as :meth:`TerminalApplication._PrintHeadline <pyTooling.TerminalUI.TerminalApplication._PrintHeadline>`, but
-		with the colors of this class - they are off when the output isn't a terminal - and the color reset at the end of
-		each line.
-
-		.. admonition:: Workaround for pyTooling <= 10.3.0
-
-		   Remove this method once the minimum pyTooling version includes the fix of
-		   :gh:`pyTooling#766 <pyTooling/pyTooling/issues/766>`.
-
-		:param width: Optional, number of characters of the lines; ``0`` uses the terminal's width. Default: ``80``.
-		"""
-		if width == 0:
-			width = self._width
-
-		headline = self.FOREGROUND["HEADLINE"]
-		reset =    self.FOREGROUND["NOCOLOR"]
-		self.WriteNormal(f"{headline}{'=' * width}{reset}")
-		self.WriteNormal(f"{headline}{self.HEADLINE:^{width}s}{reset}")
-		self.WriteNormal(f"{headline}{'=' * width}{reset}")
 
 	def Run(self, argv: Nullable[Sequence[str]] = None, *, enableAutoComplete: bool = True) -> None:
 		"""

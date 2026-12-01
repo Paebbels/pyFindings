@@ -25,8 +25,8 @@ Messages for a human go to *STDOUT* too; errors and their notes go to *STDERR*:
    [ERROR]     'whenever' is not a priority.
                > Allowed values: low, medium, high, urgent.
 
-Colors are used only when the output is a terminal. ``--verbose``, ``--debug`` and ``--quiet`` before the command
-change how much is written.
+Colors are used per stream, only when it is a terminal; a non-empty ``NO_COLOR`` switches them off, a non-empty
+``FORCE_COLOR`` on. ``--verbose``, ``--debug`` and ``--quiet`` before the command change how much is written.
 
 ======  ===============================================================================================================
 Code    Meaning

@@ -65,6 +65,16 @@ class Program(FindingsTestcase):
 		"""An unknown argument is a usage error, not ignored."""
 		self.Fails("repos", "--nothing", expected=2)
 
+	def test_NoColorsInPipes(self) -> None:
+		"""Output to a pipe - results, messages, errors - contains no ANSI escape sequences."""
+		result = self.Run("version")
+		self.assertExitCode(result)
+		self.assertNotIn("\x1b[", result.stdout)
+
+		result = self.Run("repos", "--nothing")
+		self.assertExitCode(result, 2)
+		self.assertNotIn("\x1b[", result.stderr)
+
 	def test_Doctor(self) -> None:
 		"""``doctor`` finds the schemas and the data directory."""
 		self.assertIn("ok:     data directory", self.Ok("doctor"))

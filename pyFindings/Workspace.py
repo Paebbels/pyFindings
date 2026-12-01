@@ -41,6 +41,7 @@ from typing                import Callable, Iterable, Optional as Nullable, Type
 
 from pyTooling.Common      import getFullyQualifiedName
 from pyTooling.Decorators  import export, readonly
+from pyTooling.Locking     import FileLock, FileLockError
 from pyTooling.MetaClasses import ExtendedType
 from pyTooling.Warning     import WarningCollector
 
@@ -52,7 +53,6 @@ from pyFindings.Database   import ARCHIVE_SUFFIX, DATABASE_SUFFIX, INDEX_FILE_NA
                                   Repository, RepositoryIndex, YAMLFile
 from pyFindings.Git        import GitWorkingCopy
 from pyFindings.Item       import ITEM_CLASSES, EstimatedItem, IdRewriter, Item, Pipeline, Question, Rollout, WorkItem
-from pyFindings.Lock       import FileLock, FileLockError
 from pyFindings.Model      import PREFIX_PATTERN, REPOSITORY_NAME_PATTERN, Counter, Effort, ItemId, Kind, Location, \
                                   NextAction, PipelineResult, Priority, RolloutState, Status, Timestamp
 from pyFindings.Validation import Validator
@@ -273,8 +273,8 @@ class Workspace(metaclass=ExtendedType, slots=True):
 		:raises DataDirectoryLockedError: If another process holds the lock for longer than :data:`LOCK_TIMEOUT` seconds.
 		:raises ValidationError:          If the change would make a file invalid; nothing is written then.
 		"""
+		lock = FileLock(self._directory / LOCK_FILE_NAME, LOCK_TIMEOUT)
 		try:
-			lock = FileLock(self._directory / LOCK_FILE_NAME, LOCK_TIMEOUT)
 			lock.__enter__()
 		except FileLockError as cause:
 			ex = DataDirectoryLockedError(self._directory, LOCK_TIMEOUT)

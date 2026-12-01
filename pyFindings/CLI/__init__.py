@@ -73,7 +73,7 @@ from importlib                                import import_module
 from sys                                      import argv as sys_argv
 from textwrap                                 import dedent
 from types                                    import ModuleType
-from typing                                   import ClassVar, NoReturn
+from typing                                   import ClassVar, NoReturn, Optional as Nullable, Sequence
 
 from pyTooling.Attributes.ArgParse            import ArgParseHelperMixin, CommandHandler, DefaultHandler
 from pyTooling.Attributes.ArgParse.Argument   import StringArgument
@@ -147,6 +147,7 @@ class Application(
 			epilog=_EPILOG,
 			formatter_class=RawDescriptionHelpFormatter,
 			add_help=False,
+			allowUnknownArguments=False,
 		)
 
 	def _PrintHeadline(self, width: int = 80) -> None:
@@ -173,30 +174,23 @@ class Application(
 		self.WriteNormal(f"{headline}{self.HEADLINE:^{width}s}{reset}")
 		self.WriteNormal(f"{headline}{'=' * width}{reset}")
 
-	def Run(self, enableAutoComplete: bool = True) -> None:
+	def Run(self, argv: Nullable[Sequence[str]] = None, *, enableAutoComplete: bool = True) -> None:
 		"""
 		Parse the command line arguments and call the handler method the command selects.
-
-		Unlike :meth:`ArgParseHelperMixin.Run <pyTooling.Attributes.ArgParse.ArgParseHelperMixin.Run>`, an unknown
-		argument is a usage error instead of being ignored.
-
-		.. admonition:: Workaround for pyTooling <= 10.3.0
-
-		   Use the inherited method's argument parsing once the minimum pyTooling version includes the fix of
-		   :gh:`pyTooling#764 <pyTooling/pyTooling/issues/764>`.
 
 		The data model reports a value it doesn't accept - a title of several lines, an unknown status - as
 		:exc:`ValueError`. Here, at the user interface, such an error becomes an :exc:`~pyFindings.InvalidValueError`
 		with the same message and notes, so it's written as an error instead of a traceback.
 
+		:param argv:               Optional, the command line arguments without the program name. If ``None``,
+		                           :data:`sys.argv` is parsed. Default: ``None``.
 		:param enableAutoComplete: Optional, if ``True``, register the parser with ``argcomplete``, if installed.
+		                           Default: ``True``.
+		:raises ArgumentError:     If an argument is unknown, or a required one is missing.
 		:raises InvalidValueError: If a value given on the command line isn't accepted.
 		"""
-		if enableAutoComplete:
-			self._EnabledAutoComplete()
-
 		try:
-			self._RouteToHandler(self.MainParser.parse_args())
+			super().Run(argv, enableAutoComplete=enableAutoComplete)
 		except FindingsException:
 			raise
 		except ValueError as cause:

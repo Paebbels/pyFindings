@@ -119,6 +119,12 @@ class TextTable(metaclass=ExtendedType, slots=True):
 	"""
 	A left-aligned text table. The last column isn't padded, so long titles don't produce trailing blanks.
 
+	.. admonition:: Missing in pyTooling 10.4.0
+
+	   pyTooling 10.4.0 has the table data model :mod:`pyTooling.Table` with renderers for Markdown and
+	   reStructuredText, but none for plain text in a terminal. Replace this class once pyTooling provides it, see
+	   :gh:`pyTooling#768 <pyTooling/pyTooling/issues/768>` and the draft :gh:`pyTooling#772 <pyTooling/pyTooling/pull/772>`.
+
 	.. admonition:: ``example.py``
 
 	   .. code-block:: python

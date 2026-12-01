@@ -203,6 +203,11 @@ class Application(
 		"""
 		Handle program calls with command ``help``: print the program's or a command's help page.
 
+		.. admonition:: Missing in pyTooling 10.4.0
+
+		   Replace this method once pyTooling provides a ``help`` command handler, see
+		   :gh:`pyTooling#104 <pyTooling/pyTooling/issues/104>`.
+
 		:param args: Parsed arguments.
 		"""
 		if args.command is not None and args.command not in self.SubParsers:

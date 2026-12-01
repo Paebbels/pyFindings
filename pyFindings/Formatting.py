@@ -29,14 +29,11 @@
 # ==================================================================================================================== #
 #
 """
-Output formats of the read commands, and a plain text table.
+Output formats of the read commands.
 """
-from typing                import Iterable
+from pyTooling.Decorators import export
 
-from pyTooling.Decorators  import export, readonly
-from pyTooling.MetaClasses import ExtendedType
-
-from pyFindings.Model      import Vocabulary
+from pyFindings.Model     import Vocabulary
 
 
 @export
@@ -112,94 +109,3 @@ class PipelineListFormat(Vocabulary):
 	YAML =  "yaml"   #: YAML.
 
 	DEFAULT = Table  #: Format if ``--format`` isn't given.
-
-
-@export
-class TextTable(metaclass=ExtendedType, slots=True):
-	"""
-	A left-aligned text table. The last column isn't padded, so long titles don't produce trailing blanks.
-
-	.. admonition:: Missing in pyTooling 10.4.0
-
-	   pyTooling 10.4.0 has the table data model :mod:`pyTooling.Table` with renderers for Markdown and
-	   reStructuredText, but none for plain text in a terminal. Replace this class once pyTooling provides it, see
-	   :gh:`pyTooling#768 <pyTooling/pyTooling/issues/768>` and the draft :gh:`pyTooling#772 <pyTooling/pyTooling/pull/772>`.
-
-	.. admonition:: ``example.py``
-
-	   .. code-block:: python
-
-	      table = TextTable("ID", "TITLE")
-	      table.AddRow("VM1", "A finding")
-	      print(table)
-	"""
-
-	_header: tuple[str, ...]        #: Column titles.
-	_rows:   list[tuple[str, ...]]  #: The rows.
-
-	def __init__(self, *header: str) -> None:
-		"""
-		Initializes an empty table.
-
-		:param header:      Column titles.
-		:raises ValueError: If no column title is given.
-		"""
-		if len(header) == 0:
-			raise ValueError("Parameter 'header' is empty.")
-
-		self._header = header
-		self._rows =   []
-
-	@readonly
-	def Rows(self) -> list[tuple[str, ...]]:
-		"""
-		Read-only property to access the rows (:attr:`_rows`).
-
-		:returns: The rows.
-		"""
-		return self._rows
-
-	def AddRow(self, *cells: str) -> None:
-		"""
-		Append a row.
-
-		:param cells:       One text per column.
-		:raises ValueError: If the number of cells differs from the number of columns.
-		"""
-		if len(cells) != len(self._header):
-			ex = ValueError(f"Parameter 'cells' has not {len(self._header)} values.")
-			ex.add_note(f"Got {len(cells)} values.")
-			raise ex
-
-		self._rows.append(cells)
-
-	def AddRows(self, rows: Iterable[tuple[str, ...]]) -> None:
-		"""
-		Append rows.
-
-		:param rows: The rows.
-		"""
-		for row in rows:
-			self.AddRow(*row)
-
-	def __len__(self) -> int:
-		"""
-		Return the number of rows.
-
-		:returns: Number of rows, without the header.
-		"""
-		return len(self._rows)
-
-	def __str__(self) -> str:
-		"""
-		Format the table.
-
-		:returns: Header and rows, one line each.
-		"""
-		lines = [self._header, *self._rows]
-		widths = [max(len(line[column]) for line in lines) for column in range(len(self._header) - 1)]
-
-		return "\n".join(
-			"  ".join([cell.ljust(width) for cell, width in zip(line, widths)] + [line[-1]]).rstrip()
-			for line in lines
-		)

@@ -47,11 +47,10 @@ from pyTooling.MetaClasses                        import ExtendedType
 from pyFindings                                   import InvalidValueError, ItemError
 from pyFindings.CLI.Common                        import ApplicationProtocol, DirOption, FormatOption, ListOptions, \
                                                          OpenWorkspace, ParseCutoff, RepoOptions, SelectDatabases, \
-                                                         SelectFormat, WriteItems
+                                                         SelectFormat, WriteItems, WriteTextTable
 from pyFindings.Database                          import YAMLFile
 from pyFindings.Formatting                        import ItemFormat, ItemListFormat, OutputFormat, \
-                                                         PipelineListFormat, QuestionListFormat, SummaryFormat, \
-                                                         TextTable
+                                                         PipelineListFormat, QuestionListFormat, SummaryFormat
 from pyFindings.Item                              import Item, Question, Rollout, WorkItem
 from pyFindings.Model                             import ItemId, Kind, NextAction, PipelineResult, Priority, \
                                                          QuestionStatus, RolloutState
@@ -275,9 +274,12 @@ class ReadCommands(metaclass=ExtendedType, mixin=True, expects=ApplicationProtoc
 		elif outputFormat is OutputFormat.YAML:
 			self.WriteResult(YAMLFile.Dump(rows).rstrip("\n") if rows else "[]")
 		else:
-			table = TextTable("ID", "RESULT", "NEXT", "CHECKED", "URL")
-			table.AddRows((row["id"], row["result"], row.get("next-action", "-"), row["checked-at"], row["url"]) for row in rows)
-			self.WriteResult(str(table) if len(table) > 0 else "(no pipelines)")
+			WriteTextTable(
+				self,
+				("ID", "RESULT", "NEXT", "CHECKED", "URL"),
+				((row["id"], row["result"], row.get("next-action", "-"), row["checked-at"], row["url"]) for row in rows),
+				"(no pipelines)"
+			)
 
 	@CommandHandler("rollouts", help="List open rollouts with their progress.")
 	@RepoOptions
@@ -303,12 +305,12 @@ class ReadCommands(metaclass=ExtendedType, mixin=True, expects=ApplicationProtoc
 			WriteItems(self, rollouts, outputFormat)
 			return
 
-		table = TextTable("ID", "STATUS", "MERGED", "PENDING", "TITLE")
+		rows = []
 		for rollout in rollouts:
 			merged, total = rollout.Progress
 			pending = ", ".join(prefix for prefix, target in rollout.Targets.items() if target.State is not RolloutState.PullRequestMerged)
-			table.AddRow(str(rollout.Id), str(rollout.Status), f"{merged}/{total}", pending if pending != "" else "-", rollout.Title)
-		self.WriteResult(str(table) if len(table) > 0 else "(no rollouts)")
+			rows.append((str(rollout.Id), str(rollout.Status), f"{merged}/{total}", pending if pending != "" else "-", rollout.Title))
+		WriteTextTable(self, ("ID", "STATUS", "MERGED", "PENDING", "TITLE"), rows, "(no rollouts)")
 
 	@CommandHandler("stats", help="Count items per kind and status.")
 	@RepoOptions

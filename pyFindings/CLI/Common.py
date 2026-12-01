@@ -37,7 +37,7 @@ from datetime                                     import datetime, timedelta, ti
 from json                                         import dumps as json_dumps
 from pathlib                                      import Path
 from sys                                          import stdin
-from typing                                       import Optional as Nullable, Protocol, Sequence
+from typing                                       import Iterable, Optional as Nullable, Protocol, Sequence
 
 from ruamel.yaml.comments                         import CommentedSeq
 
@@ -47,11 +47,13 @@ from pyTooling.Attributes.ArgParse.Flag           import LongFlag
 from pyTooling.Attributes.ArgParse.ValuedFlag     import LongValuedFlag
 from pyTooling.Attributes.ArgParse.ValuedFlagList import LongValuedFlagList
 from pyTooling.Decorators                         import export
+from pyTooling.Table                              import Cell, Column, ColumnGroup, GroupKind, Row, RowGroup, Table
+from pyTooling.Table.Text                         import TextRenderer
 from pyTooling.TerminalUI                         import TerminalApplicationProtocol
 
 from pyFindings                                   import InvalidValueError
 from pyFindings.Database                          import Database, YAMLFile
-from pyFindings.Formatting                        import ItemListFormat, OutputFormat, TextTable
+from pyFindings.Formatting                        import ItemListFormat, OutputFormat
 from pyFindings.Item                              import Item
 from pyFindings.Model                             import Effort, NextAction, PipelineResult, Priority, Timestamp, \
                                                          Vocabulary
@@ -247,6 +249,34 @@ def SelectDatabases(workspace: Workspace, args: Namespace) -> list[Database]:
 
 
 @export
+def WriteTextTable(app: ApplicationProtocol, header: Sequence[str], rows: Iterable[Sequence[str]], emptyText: str) -> None:
+	"""
+	Write rows of text as a table with aligned columns, or a text saying there are none.
+
+	The table is a :class:`pyTooling.Table.Table` with a header row, rendered by a
+	:class:`~pyTooling.Table.Text.TextRenderer` without a rule below the header. Lines have no trailing blanks.
+
+	:param app:       The application writing the result.
+	:param header:    The column titles.
+	:param rows:      The rows, one text per column.
+	:param emptyText: Text written instead of the table, if there are no rows.
+	"""
+	bodyRows = [Row(tuple(Cell(text) for text in row)) for row in rows]
+	if len(bodyRows) == 0:
+		app.WriteResult(emptyText)
+		return
+
+	table = Table(
+		columnGroups=(ColumnGroup(GroupKind.Body, tuple(Column() for _ in header)), ),
+		rowGroups=(
+			RowGroup(GroupKind.Header, (Row(tuple(Cell(title) for title in header)), )),
+			RowGroup(GroupKind.Body, bodyRows),
+		)
+	)
+	app.WriteResult(TextRenderer(headerRule=None).Render(table).rstrip("\n"))
+
+
+@export
 def WriteItems(app: ApplicationProtocol, items: Sequence[Item], outputFormat: OutputFormat) -> None:
 	"""
 	Write a list of items in an output format.
@@ -256,11 +286,15 @@ def WriteItems(app: ApplicationProtocol, items: Sequence[Item], outputFormat: Ou
 	:param outputFormat: The format.
 	"""
 	if outputFormat is OutputFormat.Table:
-		table = TextTable("ID", "PRIORITY", "STATUS", "TITLE")
-		for item in items:
-			labels = f"  [{', '.join(item.Labels)}]" if item.Labels else ""
-			table.AddRow(str(item.Id), str(item.Priority), str(item.Status), item.Title + labels)
-		app.WriteResult(str(table) if len(table) > 0 else "(no items)")
+		WriteTextTable(
+			app,
+			("ID", "PRIORITY", "STATUS", "TITLE"),
+			(
+				(str(item.Id), str(item.Priority), str(item.Status), item.Title + (f"  [{', '.join(item.Labels)}]" if item.Labels else ""))
+				for item in items
+			),
+			"(no items)"
+		)
 	elif outputFormat is OutputFormat.Ids:
 		app.WriteResult("\n".join(str(item.Id) for item in items))
 	elif outputFormat is OutputFormat.JSON:

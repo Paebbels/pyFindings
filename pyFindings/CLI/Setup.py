@@ -47,9 +47,10 @@ from pyTooling.Warning                        import WarningCollector
 
 from pyFindings                               import FindingsException, InvalidValueError, Resources
 from pyFindings.CLI.Common                    import ApplicationProtocol, DirOption, FormatOption, OpenWorkspace, \
-                                                     RepoOptions, SelectDatabases, SelectFormat, SelectedRepository
+                                                     RepoOptions, SelectDatabases, SelectFormat, SelectedRepository, \
+                                                     WriteTextTable
 from pyFindings.Database                      import Archive, Database, Label, RepositoryIndex, YAMLFile
-from pyFindings.Formatting                    import OutputFormat, SummaryFormat, TextTable
+from pyFindings.Formatting                    import OutputFormat, SummaryFormat
 from pyFindings.Git                           import GitWorkingCopy
 from pyFindings.Workspace                     import Workspace
 
@@ -123,10 +124,15 @@ class SetupCommands(metaclass=ExtendedType, mixin=True, expects=ApplicationProto
 			self.WriteResult(json_dumps({prefix: repository.ToDict() for prefix, repository in repositories.items()}, indent=2, ensure_ascii=False))
 			return
 
-		table = TextTable("PREFIX", "REPOSITORY", "PATH")
-		for prefix, repository in sorted(repositories.items()):
-			table.AddRow(prefix, repository.Name, "" if repository.WorkingCopy is None else str(repository.WorkingCopy))
-		self.WriteResult(str(table) if len(table) > 0 else "(no repositories registered)")
+		WriteTextTable(
+			self,
+			("PREFIX", "REPOSITORY", "PATH"),
+			(
+				(prefix, repository.Name, "" if repository.WorkingCopy is None else str(repository.WorkingCopy))
+				for prefix, repository in sorted(repositories.items())
+			),
+			"(no repositories registered)"
+		)
 
 	@CommandHandler("labels", help="List the declared labels and what they are for.")
 	@DirOption
@@ -144,9 +150,12 @@ class SetupCommands(metaclass=ExtendedType, mixin=True, expects=ApplicationProto
 			self.WriteResult(json_dumps({name: label.ToDict() for name, label in labels.items()}, indent=2, ensure_ascii=False))
 			return
 
-		table = TextTable("LABEL", "DESCRIPTION")
-		table.AddRows(sorted((name, label.Description) for name, label in labels.items()))
-		self.WriteResult(str(table) if len(table) > 0 else "(no labels declared: any label is allowed)")
+		WriteTextTable(
+			self,
+			("LABEL", "DESCRIPTION"),
+			sorted((name, label.Description) for name, label in labels.items()),
+			"(no labels declared: any label is allowed)"
+		)
 
 	@CommandHandler("add-label", help="Declare a label items may carry.")
 	@DirOption

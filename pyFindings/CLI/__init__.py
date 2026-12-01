@@ -261,6 +261,8 @@ def main() -> NoReturn:
 		program.Run()
 		stdout.flush()
 	except BrokenPipeError:
+		# WORKAROUND: for pyTooling <= 10.4.0; use pyTooling's handling once https://github.com/pyTooling/pyTooling/issues/794
+		#   is fixed.
 		# The reader of STDOUT - e.g. 'head' - closed the pipe, so the rest of the output isn't wanted. STDOUT is pointed
 		# to the null device, so flushing it at exit doesn't fail again.
 		dup2(os_open(devnull, O_WRONLY), stdout.fileno())

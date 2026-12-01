@@ -32,28 +32,29 @@
 Building blocks of the command line interface: the reusable option groups of the commands, the protocol the command
 mixin-classes expect from the application, and helper functions shared by the commands.
 """
-from argparse                                 import Namespace
-from datetime                                 import datetime, timedelta, timezone
-from json                                     import dumps as json_dumps
-from pathlib                                  import Path
-from sys                                      import stdin
-from typing                                   import Any, Callable, Optional as Nullable, Protocol, Sequence
+from argparse                                     import Namespace
+from datetime                                     import datetime, timedelta, timezone
+from json                                         import dumps as json_dumps
+from pathlib                                      import Path
+from sys                                          import stdin
+from typing                                       import Any, Callable, Optional as Nullable, Protocol, Sequence
 
-from ruamel.yaml.comments                     import CommentedSeq
+from ruamel.yaml.comments                         import CommentedSeq
 
-from pyTooling.Attributes.ArgParse.Argument   import StringArgument
-from pyTooling.Attributes.ArgParse.Flag       import LongFlag
-from pyTooling.Attributes.ArgParse.ValuedFlag import LongValuedFlag
-from pyTooling.Decorators                     import export
-from pyTooling.TerminalUI                     import TerminalApplicationProtocol
+from pyTooling.Attributes.ArgParse.Argument       import StringArgument
+from pyTooling.Attributes.ArgParse.Flag           import LongFlag
+from pyTooling.Attributes.ArgParse.ValuedFlag     import LongValuedFlag
+from pyTooling.Attributes.ArgParse.ValuedFlagList import LongValuedFlagList
+from pyTooling.Decorators                         import export
+from pyTooling.TerminalUI                         import TerminalApplicationProtocol
 
-from pyFindings                               import InvalidValueError
-from pyFindings.ArgParse                      import LongValuedFlagList
-from pyFindings.Database                      import Database, YAMLFile
-from pyFindings.Formatting                    import ItemListFormat, OutputFormat, TextTable
-from pyFindings.Item                          import Item
-from pyFindings.Model                         import Effort, NextAction, PipelineResult, Priority, Timestamp, Vocabulary
-from pyFindings.Workspace                     import Workspace
+from pyFindings                                   import InvalidValueError
+from pyFindings.Database                          import Database, YAMLFile
+from pyFindings.Formatting                        import ItemListFormat, OutputFormat, TextTable
+from pyFindings.Item                              import Item
+from pyFindings.Model                             import Effort, NextAction, PipelineResult, Priority, Timestamp, \
+                                                         Vocabulary
+from pyFindings.Workspace                         import Workspace
 
 Handler = Callable[..., Any]
 """A command handler method."""
@@ -156,11 +157,11 @@ def ItemOptions(func: Handler) -> Handler:
 		LongValuedFlag("--priority", dest="priority", metaName="|".join(Priority), optional=True, help="Priority (default: medium)."),
 		LongValuedFlag("--effort", dest="effort", metaName="|".join(Effort), optional=True, help="Estimated effort: up to 1 hour, half a day, 2 days, a week, more (not for questions)."),
 		LongValuedFlag("--status", dest="status", metaName="STATUS", optional=True, help="Initial status (default: open)."),
-		LongValuedFlagList("--label", dest="labels", metaName="LABEL", help="Label declared in repositories.yaml (see 'findings labels'); repeat for more."),
-		LongValuedFlagList("--location", dest="locations", metaName="PATH[:LINE[-LINE]][@COMMIT]", help="Code location; without a commit, the repository's checked-out commit is added; repeat for more."),
-		LongValuedFlagList("--related-id", dest="related_ids", metaName="ID", help="Related item, also of another repository; repeat for more."),
-		LongValuedFlagList("--issue", dest="issues", metaName="REF", help="Related issue ('#12', 'owner/repo#12' or URL); repeat for more."),
-		LongValuedFlagList("--pr", dest="pull_requests", metaName="REF", help="Related pull request; repeat for more."),
+		LongValuedFlagList("--label", dest="labels", metaName="LABEL", optional=True, help="Label declared in repositories.yaml (see 'findings labels'); repeat for more."),
+		LongValuedFlagList("--location", dest="locations", metaName="PATH[:LINE[-LINE]][@COMMIT]", optional=True, help="Code location; without a commit, the repository's checked-out commit is added; repeat for more."),
+		LongValuedFlagList("--related-id", dest="related_ids", metaName="ID", optional=True, help="Related item, also of another repository; repeat for more."),
+		LongValuedFlagList("--issue", dest="issues", metaName="REF", optional=True, help="Related issue ('#12', 'owner/repo#12' or URL); repeat for more."),
+		LongValuedFlagList("--pr", dest="pull_requests", metaName="REF", optional=True, help="Related pull request; repeat for more."),
 		LongValuedFlag("--by", dest="by", metaName="WHO", optional=True, help="created-by (default: claude inside Claude Code, else $USER)."),
 	)(func)
 
@@ -177,14 +178,14 @@ def ListOptions(func: Handler) -> Handler:
 		RepoOptions,
 		LongFlag("--all-repos", dest="all_repos", help="All registered repositories."),
 		LongFlag("--all", dest="all", help="Include closed items."),
-		LongValuedFlagList("--status", dest="statuses", metaName="STATUS", help="Only this status; repeat for more."),
-		LongValuedFlagList("--priority", dest="priorities", metaName="PRIORITY", help="Only this priority; repeat for more."),
+		LongValuedFlagList("--status", dest="statuses", metaName="STATUS", optional=True, help="Only this status; repeat for more."),
+		LongValuedFlagList("--priority", dest="priorities", metaName="PRIORITY", optional=True, help="Only this priority; repeat for more."),
 		LongValuedFlag("--min-priority", dest="min_priority", metaName="PRIORITY", optional=True, help="Only this priority or higher."),
-		LongValuedFlagList("--label", dest="labels", metaName="LABEL", help="Only items with this label; repeat: all must match."),
+		LongValuedFlagList("--label", dest="labels", metaName="LABEL", optional=True, help="Only items with this label; repeat: all must match."),
 		LongValuedFlag("--created-by", dest="created_by", metaName="WHO", optional=True, help="Only items created by WHO."),
 		LongValuedFlag("--text", dest="text", metaName="TEXT", optional=True, help="Only items whose texts contain TEXT (case-insensitive)."),
-		LongValuedFlagList("--pipeline-result", dest="pipeline_results", metaName="RESULT", help="Only items with a pipeline of this result."),
-		LongValuedFlagList("--pipeline-action", dest="pipeline_actions", metaName="ACTION", help="Only items with a pipeline of this next action."),
+		LongValuedFlagList("--pipeline-result", dest="pipeline_results", metaName="RESULT", optional=True, help="Only items with a pipeline of this result."),
+		LongValuedFlagList("--pipeline-action", dest="pipeline_actions", metaName="ACTION", optional=True, help="Only items with a pipeline of this next action."),
 		LongValuedFlag("--sort", dest="sort", metaName="priority|id|updated", optional=True, help="Sort order (default: priority)."),
 		FormatOption(ItemListFormat),
 	)(func)

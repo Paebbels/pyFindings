@@ -31,19 +31,19 @@
 """
 Commands of the ``findings`` program creating items.
 """
-from argparse                                 import Namespace
-from typing                                   import Optional as Nullable, Sequence
+from argparse                                     import Namespace
+from typing                                       import Optional as Nullable, Sequence
 
-from pyTooling.Attributes.ArgParse            import CommandHandler
-from pyTooling.Attributes.ArgParse.Argument   import StringArgument
-from pyTooling.Attributes.ArgParse.ValuedFlag import LongValuedFlag
-from pyTooling.Decorators                     import export
-from pyTooling.MetaClasses                    import ExtendedType
+from pyTooling.Attributes.ArgParse                import CommandHandler
+from pyTooling.Attributes.ArgParse.Argument       import StringArgument
+from pyTooling.Attributes.ArgParse.ValuedFlag     import LongValuedFlag
+from pyTooling.Attributes.ArgParse.ValuedFlagList import LongValuedFlagList
+from pyTooling.Decorators                         import export
+from pyTooling.MetaClasses                        import ExtendedType
 
-from pyFindings.ArgParse                      import LongValuedFlagList
-from pyFindings.CLI.Common                    import ApplicationProtocol, DirOption, ItemOptions, OpenWorkspace, \
-                                                     ReadText, SelectedRepository
-from pyFindings.Model                         import Effort, ItemId, Kind, Priority
+from pyFindings.CLI.Common                        import ApplicationProtocol, DirOption, ItemOptions, OpenWorkspace, \
+                                                         ReadText, SelectedRepository
+from pyFindings.Model                             import Effort, ItemId, Kind, Priority
 
 
 def _AddItem(app: ApplicationProtocol, args: Namespace, kind: Kind, proposals: Nullable[Sequence[str]] = None, targets: Nullable[Sequence[str]] = None) -> None:
@@ -107,7 +107,7 @@ class CreateCommands(metaclass=ExtendedType, mixin=True, expects=ApplicationProt
 
 	@CommandHandler("add-question", help="Record a question for a human.")
 	@ItemOptions
-	@LongValuedFlagList("--proposal", dest="proposals", metaName="TITLE", help="Proposal title (labels A, B, ...); repeat for more.")
+	@LongValuedFlagList("--proposal", dest="proposals", metaName="TITLE", optional=True, help="Proposal title (labels A, B, ...); repeat for more.")
 	def HandleAddQuestion(self: ApplicationProtocol, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``add-question``, optionally with proposals.
@@ -118,7 +118,7 @@ class CreateCommands(metaclass=ExtendedType, mixin=True, expects=ApplicationProt
 
 	@CommandHandler("add-rollout", help="Record a rollout: a change applied to several repositories.")
 	@ItemOptions
-	@LongValuedFlagList("--target", dest="targets", metaName="PREFIX", help="Repository the rollout applies to; repeat for more.")
+	@LongValuedFlagList("--target", dest="targets", metaName="PREFIX", optional=True, help="Repository the rollout applies to; repeat for more.")
 	def HandleAddRollout(self: ApplicationProtocol, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``add-rollout``, optionally with its repositories.

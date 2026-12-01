@@ -32,28 +32,29 @@
 Commands of the ``findings`` program reading items. They write their result to *STDOUT*, in the format chosen with
 ``--format``.
 """
-from argparse                                 import Namespace
-from json                                     import dumps as json_dumps
-from typing                                   import Any
+from argparse                                     import Namespace
+from json                                         import dumps as json_dumps
+from typing                                       import Any
 
-from pyTooling.Attributes.ArgParse            import CommandHandler
-from pyTooling.Attributes.ArgParse.Argument   import StringListArgument
-from pyTooling.Attributes.ArgParse.Flag       import LongFlag
-from pyTooling.Attributes.ArgParse.ValuedFlag import LongValuedFlag
-from pyTooling.Decorators                     import export
-from pyTooling.MetaClasses                    import ExtendedType
+from pyTooling.Attributes.ArgParse                import CommandHandler
+from pyTooling.Attributes.ArgParse.Argument       import StringListArgument
+from pyTooling.Attributes.ArgParse.Flag           import LongFlag
+from pyTooling.Attributes.ArgParse.ValuedFlag     import LongValuedFlag
+from pyTooling.Attributes.ArgParse.ValuedFlagList import LongValuedFlagList
+from pyTooling.Decorators                         import export
+from pyTooling.MetaClasses                        import ExtendedType
 
-from pyFindings                               import InvalidValueError, ItemError
-from pyFindings.ArgParse                      import LongValuedFlagList
-from pyFindings.CLI.Common                    import ApplicationProtocol, DirOption, FormatOption, ListOptions, \
-                                                     OpenWorkspace, ParseCutoff, RepoOptions, SelectDatabases, \
-                                                     SelectFormat, WriteItems
-from pyFindings.Database                      import YAMLFile
-from pyFindings.Formatting                    import ItemFormat, ItemListFormat, OutputFormat, PipelineListFormat, \
-                                                     QuestionListFormat, SummaryFormat, TextTable
-from pyFindings.Item                          import Item, Question, Rollout, WorkItem
-from pyFindings.Model                         import ItemId, Kind, NextAction, PipelineResult, Priority, QuestionStatus, \
-                                                     RolloutState
+from pyFindings                                   import InvalidValueError, ItemError
+from pyFindings.CLI.Common                        import ApplicationProtocol, DirOption, FormatOption, ListOptions, \
+                                                         OpenWorkspace, ParseCutoff, RepoOptions, SelectDatabases, \
+                                                         SelectFormat, WriteItems
+from pyFindings.Database                          import YAMLFile
+from pyFindings.Formatting                        import ItemFormat, ItemListFormat, OutputFormat, \
+                                                         PipelineListFormat, QuestionListFormat, SummaryFormat, \
+                                                         TextTable
+from pyFindings.Item                              import Item, Question, Rollout, WorkItem
+from pyFindings.Model                             import ItemId, Kind, NextAction, PipelineResult, Priority, \
+                                                         QuestionStatus, RolloutState
 
 
 def _ListItems(app: ApplicationProtocol, args: Namespace, kinds: tuple[Kind, ...]) -> None:
@@ -135,7 +136,7 @@ class ReadCommands(metaclass=ExtendedType, mixin=True, expects=ApplicationProtoc
 
 	@CommandHandler("list", help="List open findings, todos and questions.")
 	@ListOptions
-	@LongValuedFlagList("--kind", dest="kinds", metaName="KIND", help="finding, todo, question or rollout; repeat for more.")
+	@LongValuedFlagList("--kind", dest="kinds", metaName="KIND", optional=True, help="finding, todo, question or rollout; repeat for more.")
 	def HandleList(self: ApplicationProtocol, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``list``: items of all or the selected kinds.
@@ -240,8 +241,8 @@ class ReadCommands(metaclass=ExtendedType, mixin=True, expects=ApplicationProtoc
 	@RepoOptions
 	@LongFlag("--all-repos", dest="all_repos", help="All registered repositories.")
 	@LongFlag("--all", dest="all", help="Include closed items.")
-	@LongValuedFlagList("--result", dest="results", metaName="RESULT", help="Only this result; repeat for more.")
-	@LongValuedFlagList("--next-action", dest="next_actions", metaName="ACTION", help="Only this next action; repeat for more.")
+	@LongValuedFlagList("--result", dest="results", metaName="RESULT", optional=True, help="Only this result; repeat for more.")
+	@LongValuedFlagList("--next-action", dest="next_actions", metaName="ACTION", optional=True, help="Only this next action; repeat for more.")
 	@FormatOption(PipelineListFormat)
 	def HandlePipelines(self: ApplicationProtocol, args: Namespace) -> None:
 		"""

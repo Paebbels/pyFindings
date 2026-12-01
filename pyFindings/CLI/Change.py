@@ -31,20 +31,20 @@
 """
 Commands of the ``findings`` program changing items.
 """
-from argparse                                 import Namespace
+from argparse                                     import Namespace
 
-from pyTooling.Attributes.ArgParse            import CommandHandler
-from pyTooling.Attributes.ArgParse.Argument   import StringArgument, StringListArgument
-from pyTooling.Attributes.ArgParse.Flag       import LongFlag
-from pyTooling.Attributes.ArgParse.ValuedFlag import LongValuedFlag
-from pyTooling.Decorators                     import export
-from pyTooling.MetaClasses                    import ExtendedType
+from pyTooling.Attributes.ArgParse                import CommandHandler
+from pyTooling.Attributes.ArgParse.Argument       import StringArgument, StringListArgument
+from pyTooling.Attributes.ArgParse.Flag           import LongFlag
+from pyTooling.Attributes.ArgParse.ValuedFlag     import LongValuedFlag
+from pyTooling.Attributes.ArgParse.ValuedFlagList import LongValuedFlagList
+from pyTooling.Decorators                         import export
+from pyTooling.MetaClasses                        import ExtendedType
 
-from pyFindings                               import InvalidValueError
-from pyFindings.ArgParse                      import LongValuedFlagList
-from pyFindings.CLI.Common                    import ApplicationProtocol, DirOption, OpenWorkspace, ReadText, \
-                                                     TextOptions
-from pyFindings.Model                         import Effort, ItemId, Priority
+from pyFindings                                   import InvalidValueError
+from pyFindings.CLI.Common                        import ApplicationProtocol, DirOption, OpenWorkspace, ReadText, \
+                                                         TextOptions
+from pyFindings.Model                             import Effort, ItemId, Priority
 
 
 @export
@@ -63,16 +63,16 @@ class ChangeCommands(metaclass=ExtendedType, mixin=True, expects=ApplicationProt
 	@LongValuedFlag("--priority", dest="priority", metaName="PRIORITY", optional=True, help="New priority.")
 	@LongValuedFlag("--effort", dest="effort", metaName="|".join(Effort), optional=True, help="New effort estimate.")
 	@LongValuedFlag("--status", dest="status", metaName="STATUS", optional=True, help="New status.")
-	@LongValuedFlagList("--add-label", dest="add_labels", metaName="LABEL", help="Add a label.")
-	@LongValuedFlagList("--remove-label", dest="remove_labels", metaName="LABEL", help="Remove a label.")
-	@LongValuedFlagList("--add-location", dest="add_locations", metaName="PATH[:LINE[-LINE]][@COMMIT]", help="Add a code location; pinned to the checked-out commit.")
-	@LongValuedFlagList("--remove-location", dest="remove_locations", metaName="PATH[:LINE[-LINE]][@COMMIT]", help="Remove a code location; without a commit, with any commit.")
-	@LongValuedFlagList("--add-related-id", dest="add_related_ids", metaName="ID", help="Relate to an item (both ways).")
-	@LongValuedFlagList("--remove-related-id", dest="remove_related_ids", metaName="ID", help="Remove a relation (both ways).")
-	@LongValuedFlagList("--add-issue", dest="add_issues", metaName="REF", help="Add an issue reference.")
-	@LongValuedFlagList("--remove-issue", dest="remove_issues", metaName="REF", help="Remove an issue reference.")
-	@LongValuedFlagList("--add-pr", dest="add_prs", metaName="REF", help="Add a pull request reference.")
-	@LongValuedFlagList("--remove-pr", dest="remove_prs", metaName="REF", help="Remove a pull request reference.")
+	@LongValuedFlagList("--add-label", dest="add_labels", metaName="LABEL", optional=True, help="Add a label.")
+	@LongValuedFlagList("--remove-label", dest="remove_labels", metaName="LABEL", optional=True, help="Remove a label.")
+	@LongValuedFlagList("--add-location", dest="add_locations", metaName="PATH[:LINE[-LINE]][@COMMIT]", optional=True, help="Add a code location; pinned to the checked-out commit.")
+	@LongValuedFlagList("--remove-location", dest="remove_locations", metaName="PATH[:LINE[-LINE]][@COMMIT]", optional=True, help="Remove a code location; without a commit, with any commit.")
+	@LongValuedFlagList("--add-related-id", dest="add_related_ids", metaName="ID", optional=True, help="Relate to an item (both ways).")
+	@LongValuedFlagList("--remove-related-id", dest="remove_related_ids", metaName="ID", optional=True, help="Remove a relation (both ways).")
+	@LongValuedFlagList("--add-issue", dest="add_issues", metaName="REF", optional=True, help="Add an issue reference.")
+	@LongValuedFlagList("--remove-issue", dest="remove_issues", metaName="REF", optional=True, help="Remove an issue reference.")
+	@LongValuedFlagList("--add-pr", dest="add_prs", metaName="REF", optional=True, help="Add a pull request reference.")
+	@LongValuedFlagList("--remove-pr", dest="remove_prs", metaName="REF", optional=True, help="Remove a pull request reference.")
 	def HandleUpdate(self: ApplicationProtocol, args: Namespace) -> None:
 		"""
 		Handle program calls with command ``update``.

@@ -123,8 +123,15 @@ class Create(FindingsTestcase):
 		self.assertIn("path:12-30@3f2a9c1 (commit)", stderr)
 
 	def test_UsageError(self) -> None:
-		"""A missing required option is a usage error with exit code 2."""
-		self.Fails("add-todo", "--repo=VM", expected=2)
+		"""A missing required option or value of a command is a usage error with exit code 2, written as an error."""
+		stderr = self.Fails("add-todo", "--repo=VM", expected=2)
+		self.assertIn("the following arguments are required: --title", stderr)
+		self.assertIn("See: findings help", stderr)
+		self.assertNotIn("usage:", stderr)
+
+		stderr = self.Fails("add-todo", "--repo=VM", "--title", expected=2)
+		self.assertIn("argument --title: expected one argument", stderr)
+		self.assertNotIn("usage:", stderr)
 
 	def test_Promote(self) -> None:
 		"""``promote`` creates a linked todo with the finding's priority and labels; a todo can't be promoted."""

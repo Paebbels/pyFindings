@@ -65,14 +65,14 @@ Code    Meaning
 0       Success.
 1       Error, e.g. an unknown ID or a value that isn't allowed. Nothing was written.
 2       Usage error: an unknown option or a missing argument.
-141     The reader of *STDOUT* closed the pipe early, e.g. ``head``; the rest of the output was dropped.
+141     The reader of *STDOUT* closed the pipe early, e.g. ``head``; the rest of the output was dropped (pyTooling's
+        :attr:`~pyTooling.TerminalUI.TerminalBaseApplication.BROKEN_PIPE_EXIT_CODE`).
 255     ``validate`` or ``doctor`` found problems.
 ======  ===============================================================================================================
 """
 from argparse                                 import ArgumentError, Namespace, RawDescriptionHelpFormatter
 from importlib                                import import_module
-from os                                       import O_WRONLY, devnull, dup2, open as os_open
-from sys                                      import argv as sys_argv, stdout
+from sys                                      import argv as sys_argv
 from textwrap                                 import dedent
 from types                                    import ModuleType
 from typing                                   import ClassVar, NoReturn, Optional as Nullable, Sequence
@@ -93,9 +93,6 @@ from pyFindings.CLI.Read                      import ReadCommands
 from pyFindings.CLI.Rollouts                  import RolloutCommands
 from pyFindings.CLI.Setup                     import SetupCommands
 from pyFindings.Database                      import Database
-
-
-__all__ = ["PIPE_CLOSED_EXIT_CODE"]
 
 
 _EPILOG = dedent("""\
@@ -234,10 +231,6 @@ class Application(
 		self.WriteNormal(f"Data format:   v{Database.SCHEMA_VERSION_LATEST}")
 
 
-PIPE_CLOSED_EXIT_CODE = 141
-"""Exit code if the reader of *STDOUT* closed the pipe early: 128 + ``SIGPIPE``, as a shell reports a program ended by it."""
-
-
 @export
 def main() -> NoReturn:
 	"""
@@ -248,8 +241,10 @@ def main() -> NoReturn:
 	* ``if __name__ == "__main__":`` or
 	* the ``findings`` console script, which ``setup.py`` registers.
 
-	An error of pyFindings is written with its notes and exits with ``1``; a usage error exits with ``2``; a pipe
-	closed by its reader exits quietly with ``141``; any other exception is a bug and is printed with its traceback.
+	An error of pyFindings is written with its notes and exits with ``1``; a usage error - also in a command's own
+	arguments - exits with ``2``; a pipe closed by its reader exits quietly with ``141``
+	(:meth:`~pyTooling.TerminalUI.TerminalBaseApplication.ExitOnBrokenPipe`); any other exception is a bug and is printed
+	with its traceback.
 	"""
 	program = Application()
 	program.Configure(
@@ -259,14 +254,6 @@ def main() -> NoReturn:
 	)
 	try:
 		program.Run()
-		stdout.flush()
-	except BrokenPipeError:
-		# WORKAROUND: for pyTooling <= 10.4.0; use pyTooling's handling once https://github.com/pyTooling/pyTooling/issues/794
-		#   is fixed.
-		# The reader of STDOUT - e.g. 'head' - closed the pipe, so the rest of the output isn't wanted. STDOUT is pointed
-		# to the null device, so flushing it at exit doesn't fail again.
-		dup2(os_open(devnull, O_WRONLY), stdout.fileno())
-		program.Exit(PIPE_CLOSED_EXIT_CODE)
 	except FindingsException as ex:
 		program.WriteError(ex.Message)
 		for note in ex.Notes:
@@ -278,6 +265,8 @@ def main() -> NoReturn:
 		program.Exit(2)
 	except NotImplementedError as ex:
 		program.PrintNotImplementedError(ex)
+	except BrokenPipeError:
+		program.ExitOnBrokenPipe()
 	except Exception as ex:
 		program.PrintException(ex)
 

@@ -92,6 +92,24 @@ class Program(FindingsTestcase):
 		self.assertEqual(141, process.returncode)
 		self.assertEqual("", error)
 
+	def test_ClosedPipeHelp(self) -> None:
+		"""A closed pipe ends a help page quietly with exit code 141, even with an unbuffered *STDOUT*."""
+		for command in (["help"], ["help", "add-todo"], []):
+			with self.subTest(command=command):
+				process = Popen(
+					[self._CONSOLE_SCRIPT, *command],
+					stdout=PIPE,
+					stderr=PIPE,
+					cwd=self._workspace,
+					env=self._MergeEnvironment({**self._Environment(), "PYTHONUNBUFFERED": "1"}),
+					text=True,
+				)
+				process.stdout.close()          # before the program writes its first line
+				_, error = process.communicate(timeout=60.0)
+
+				self.assertEqual(141, process.returncode)
+				self.assertEqual("", error)
+
 	def test_Doctor(self) -> None:
 		"""``doctor`` finds the schemas and the data directory."""
 		self.assertIn("ok:     data directory", self.Ok("doctor"))

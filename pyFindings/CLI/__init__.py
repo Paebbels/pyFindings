@@ -178,6 +178,25 @@ class Application(
 		"""
 		self.WriteLineToStdOut(text)
 
+	def _PrintHelp(self, command: Nullable[str] = None) -> None:
+		"""
+		Print the program's or a command's help page to *STDOUT* through :meth:`WriteToStdOut`.
+
+		.. admonition:: Missing in pyTooling 10.4.0
+
+		   pyTooling's ``_PrintHelp()`` prints with argparse's ``print_help()``, which ignores a failing write - a pipe
+		   closed by its reader with an unbuffered *STDOUT* exits with ``0`` instead of ``141`` -, and which writes to
+		   :data:`sys.stdout` instead of the application's stream. Remove this method once pyTooling writes the help page
+		   through ``WriteToStdOut()``, see :gh:`pyTooling#805 <pyTooling/pyTooling/issues/805>`. It doesn't call
+		   ``super()._PrintHelp()``: that raises :exc:`~pyTooling.MetaClasses.UnfulfilledExpectationError`, see
+		   :gh:`pyTooling#806 <pyTooling/pyTooling/issues/806>`.
+
+		:param command: Optional, the command to print the help page for. If ``None``, the program's help page is printed.
+		                Default: ``None``.
+		"""
+		parser = self.MainParser if command is None else self.SubParsers[command]
+		self.WriteToStdOut(parser.format_help())
+
 	# --- default, help and version -------------------------------------------------------------------------------------
 
 	@DefaultHandler()

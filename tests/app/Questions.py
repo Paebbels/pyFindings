@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -31,11 +36,13 @@ class Questions(FindingsTestcase):
 	"""The question workflow."""
 
 	def setUp(self) -> None:
+		"""Register the test repositories and create a question with two proposals."""
 		super().setUp()
 		self.InitRepositories()
 		self.Ok("add-question", "--repo=VM", "--title=Merge or warn?", "--proposal=Merge", "--proposal=Warn")
 
 	def test_Proposals(self) -> None:
+		"""Proposals get the next label; a withdrawn label isn't reused."""
 		self.assertEqual("VM-Q1 C", self.Ok("add-proposal", "VM-Q1", "--title=Ask", "--description=Interactive."))
 		self.Ok("update-proposal", "VM-Q1", "C", "--title=Ask the user")
 		self.Ok("withdraw-proposal", "VM-Q1", "C")
@@ -45,6 +52,7 @@ class Questions(FindingsTestcase):
 		self.assertTrue(proposals["C"]["withdrawn"])
 
 	def test_Recommend(self) -> None:
+		"""A recommendation is shown in ``open-questions``; an unknown proposal can't be recommended."""
 		self.Ok("recommend", "VM-Q1", "B", "--reason-file=-", stdInput="Keeps the information.\n")
 		self.Fails("recommend", "VM-Q1", "Z", "--reason=x")
 		output = self.Ok("open-questions", "--repo=VM")
@@ -52,11 +60,13 @@ class Questions(FindingsTestcase):
 		self.assertIn("**Recommendation (B):** Keeps the information.", output)
 
 	def test_WithdrawRemovesRecommendation(self) -> None:
+		"""Withdrawing the recommended proposal removes the recommendation."""
 		self.Ok("recommend", "VM-Q1", "B", "--reason=Why not.")
 		self.Ok("withdraw-proposal", "VM-Q1", "B")
 		self.assertNotIn("recommended", self.Data("pyVHDLModel")["questions"][0])
 
 	def test_MarkAsked(self) -> None:
+		"""``mark-asked`` counts, doesn't touch ``last-updated-at``, and hides the question from ``--not-asked-since``."""
 		self.Ok("mark-asked", "VM-Q1")
 		question = self.Data("pyVHDLModel")["questions"][0]
 		self.assertEqual(1, question["ask-count"])
@@ -65,6 +75,7 @@ class Questions(FindingsTestcase):
 		self.assertEqual("VM-Q1", self.Ok("open-questions", "--all-repos", "--format=ids"))
 
 	def test_Answer(self) -> None:
+		"""An answer needs a choice or a text; a withdrawn proposal can't be chosen."""
 		self.Ok("withdraw-proposal", "VM-Q1", "A")
 		self.Fails("answer", "VM-Q1", "--choose=A")    # withdrawn
 		self.Fails("answer", "VM-Q1")                  # nothing given
@@ -74,6 +85,7 @@ class Questions(FindingsTestcase):
 		self.assertEqual("", self.Ok("open-questions", "--repo=VM", "--format=ids"))
 
 	def test_ProposalsOnlyForQuestions(self) -> None:
+		"""Only questions have proposals."""
 		self.Fails("add-todo", "--repo=VM", "--title=x", "--proposal=A", expected=2)   # no such option
 		self.Ok("add-todo", "--repo=VM", "--title=x")
 		self.Fails("add-proposal", "VM1", "--title=y")

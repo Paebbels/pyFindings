@@ -1,5 +1,10 @@
 # ==================================================================================================================== #
-# pyFindings - Manage findings, todos and questions raised by AI agents.                                               #
+#               _____ _           _ _                                                                                  #
+#   _ __  _   _|  ___(_)_ __   __| (_)_ __   __ _ ___                                                                  #
+#  | '_ \| | | | |_  | | '_ \ / _` | | '_ \ / _` / __|                                                                 #
+#  | |_) | |_| |  _| | | | | | (_| | | | | | (_| \__ \                                                                 #
+#  | .__/ \__, |_|   |_|_| |_|\__,_|_|_| |_|\__, |___/                                                                 #
+#  |_|    |___/                             |___/                                                                      #
 # ==================================================================================================================== #
 # Authors:                                                                                                             #
 #   Patrick Lehmann                                                                                                    #
@@ -242,6 +247,18 @@ inheritance_node_attrs = {
 
 todo_include_todos = True
 todo_link_only = True
+
+
+# ==============================================================================
+# pyTooling.Sphinx - dependency tables
+# ==============================================================================
+pyTooling_Dependency_Requirements = {
+	"package":       {"file":      "../requirements.txt"},
+	"testing":       {"file":      "../tests/requirements.txt"},
+	"documentation": {"file":      "requirements.txt"},
+	"packaging":     {"pyproject": True},
+}
+pyTooling_Dependency_PackageOverrides = "Dependency.PackageOverrides.yaml"
 
 
 # ==============================================================================

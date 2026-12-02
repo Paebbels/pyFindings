@@ -55,18 +55,38 @@
 						}
 					},
 					"archived": {
-						"type": "array",
-						"description": "Closed items moved out of the database, unchanged.",
-						"items": {
-							"type": "object",
-							"required": [
-								"id",
-								"title",
-								"status"
-							]
+						"type": "object",
+						"description": "Closed items moved out of the database, unchanged, in one list per kind.",
+						"additionalProperties": false,
+						"properties": {
+							"findings": {
+								"$ref": "#/$defs/archivedItems"
+							},
+							"todos": {
+								"$ref": "#/$defs/archivedItems"
+							},
+							"questions": {
+								"$ref": "#/$defs/archivedItems"
+							},
+							"rollouts": {
+								"$ref": "#/$defs/archivedItems"
+							}
 						}
 					}
 				}
+			}
+		}
+	},
+	"$defs": {
+		"archivedItems": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": [
+					"id",
+					"title",
+					"status"
+				]
 			}
 		}
 	}

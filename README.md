@@ -39,13 +39,16 @@ mkdir /work/.findings                                  # data directory, found f
 cd /work/pyVHDLModel && findings init --prefix=VM      # register a repository
 findings init --repo=CrossRepo --prefix=X              # work spanning several repositories
 
-findings --repo=VM add-finding --title="Name resolution ignores secondary units" --priority=high --label=bug
+findings --repo=VM add-finding --title="Name resolution ignores secondary units" --priority=high --label=bug-fix
 findings promote VM1                                   # -> VM2, a todo linked to VM1
 findings --repo=VM add-question --title="Merge or warn?" --proposal="Merge" --proposal="Warn"
 findings recommend VM-Q1 B --reason="Keeps the information."
 findings add-pipeline VM2 --url=https://github.com/... --result=failure --next-action=retry --comment="No runner."
+findings --repo=X add-rollout --title="Use Actions r10" --target=T --target=VM   # -> X-R1
+findings update-target X-R1 T --pr=https://github.com/... --branch=claude/actions-r10
 
 findings list --all-repos                              # open items, highest priority first
+findings rollouts --all-repos                          # rollouts with their progress
 findings open-questions --all-repos                    # Markdown, ready to present
 findings answer VM-Q1 --choose=B
 findings renumber VM --dry-run                         # archive closed items, number open ones from 1

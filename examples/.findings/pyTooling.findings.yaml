@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Findings-v0.1.schema.json
 # Findings database of repository 'pyTooling' (prefix T).
-# Do not edit by hand - use 'findings' (see README.md).
+# Change with the 'findings' program.
 format-version: "0.1"
 repository:
   name: pyTooling
@@ -8,14 +8,48 @@ repository:
   path: /work/pyTooling
   remote: https://github.com/pyTooling/pyTooling.git
 next-number:
-  finding: 2
+  finding: 4
   question: 1
-findings: []
+findings:
+  - id: T2
+    title: Platform reports macOS on arm64 runners as x86_64
+    status: resolved
+    priority: high
+    effort: s
+    labels:
+      - bug-fix
+    description: |
+      `Platform.Architecture` reads `platform.machine()` of a Python running under
+      Rosetta. Fixed on `dev`; released with T1.
+    locations:
+      - pyTooling/Platform/__init__.py:212-240@4f1c2d3e5a6b
+    related-ids:
+      - T1
+    created-at: "2026-11-30T10:05:00Z"
+    created-by: claude
+    last-updated-at: "2026-11-30T10:38:00Z"
+  - id: T3
+    title: Stopwatch.Resume() doesn't check whether the stopwatch was started
+    status: open
+    priority: low
+    effort: xs
+    labels:
+      - bug-fix
+      - test-cases
+    description: |
+      Resuming a stopwatch that never ran sets a pause end without a pause start.
+      Raise `StopwatchException`, and add a testcase.
+    locations:
+      - pyTooling/Stopwatch/__init__.py:310-325@4f1c2d3e5a6b
+    created-at: "2026-11-30T10:12:00Z"
+    created-by: claude
+    last-updated-at: "2026-11-30T10:12:00Z"
 todos:
   - id: T1
     title: Release 8.1 with the fixed Platform detection
     status: open
     priority: high
+    effort: s
     labels:
       - release
     description: |
@@ -23,6 +57,7 @@ todos:
     related-ids:
       - VM2
       - X1
+      - T2
     created-at: "2026-11-30T10:40:00Z"
     created-by: claude
     last-updated-at: "2026-11-30T10:40:00Z"

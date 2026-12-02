@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://Paebbels.GitHub.io/pyFindings/Schemas/Repositories-v0.1.schema.json
-# Index of all findings databases: prefix -> repository.
-# Do not edit by hand - use 'findings init' (see README.md).
+# Index of all findings databases: prefix -> repository, and the labels items may carry.
+# Change with 'findings init', 'findings add-label' and 'findings remove-label'.
 format-version: "0.1"
 repositories:
   T:
@@ -13,3 +13,34 @@ repositories:
     remote: https://github.com/VHDL/pyVHDLModel.git
   X:
     name: CrossRepo
+labels:
+  new-feature:
+    description: A feature that doesn't exist yet.
+  breaking-change:
+    description: Changes behavior or an API incompatibly; users have to adapt.
+  deprecation:
+    description: Deprecates or removes an API, an option or a feature.
+  improvement:
+    description: Makes an existing feature better.
+  bug-fix:
+    description: Something doesn't work as documented or expected.
+  performance:
+    description: Speed or memory consumption.
+  code-quality:
+    description: Readability, structure, style or typing; no change in behavior.
+  documentation:
+    description: Documentation, doc-strings and examples.
+  test-quality:
+    description: Robustness, speed or clarity of existing tests.
+  test-cases:
+    description: Missing or new test cases.
+  ci:
+    description: CI pipelines and workflows.
+  dependencies:
+    description: Versions of dependencies and tools.
+  release:
+    description: Preparing, doing or following up a release.
+  analysis:
+    description: Name resolution and the other analysis passes of pyVHDLModel.
+  design-decision:
+    description: A decision about how the model behaves, to be made by a maintainer.

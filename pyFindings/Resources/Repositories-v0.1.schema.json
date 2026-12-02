@@ -42,6 +42,31 @@
 					}
 				}
 			}
+		},
+		"labels": {
+			"type": "object",
+			"description": "Labels items may carry, each with a description saying what it is for. Items using an undeclared label are invalid.",
+			"propertyNames": {
+				"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+			},
+			"additionalProperties": {
+				"$ref": "#/$defs/label"
+			}
+		}
+	},
+	"$defs": {
+		"label": {
+			"type": "object",
+			"description": "A label.",
+			"required": ["description"],
+			"additionalProperties": false,
+			"properties": {
+				"description": {
+					"type": "string",
+					"description": "What the label is for.",
+					"minLength": 1
+				}
+			}
 		}
 	}
 }

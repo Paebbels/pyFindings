@@ -6,6 +6,8 @@ Installation
 :program:`findings` has two parts: the Python package ``pyFindings`` provides the program :program:`findings`, and the Claude Code
 plugin :program:`findings` teaches Claude to use it. Install both, in the same version.
 
+.. _INSTALL/pip:
+
 As a Python package
 *******************
 
@@ -15,6 +17,8 @@ registers the console script :program:`findings`.
 .. code-block:: bash
 
    python3 -m pip install git+https://github.com/Paebbels/pyFindings.git
+
+.. _INSTALL/plugin:
 
 As a Claude Code plugin
 ***********************
@@ -38,11 +42,17 @@ command on ``PATH``.
 
 To try a local working copy for one session: ``claude --plugin-dir /path/to/pyFindings``.
 
+.. _INSTALL/check:
+
 Checking the installation
 *************************
 
 .. code-block:: bash
 
+   findings version
    findings doctor
 
-``doctor`` checks the Python version, the packages, the schemas and the data directory.
+``version`` shows the program's version and the data format it writes; ``doctor`` checks the schemas and the data
+directory. Python and the packages need no check: without them, the program doesn't start.
+
+See :ref:`DEP` for the dependencies.
